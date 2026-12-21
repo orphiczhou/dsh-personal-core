@@ -39,7 +39,7 @@ DSH 里的「有记忆、有立场、有目标取向」的个人助手内核。�
 
 ```powershell
 # 源码目录
-D:\Codes\DSH小插件\plugin-personal-core
+D:\Codes\dsh-personal-core
 
 # profile 安装形态（bundle + junction）
 C:\Users\sir_c\.dsh\profiles\desktop\node_modules\@local\dsh-personal-core
@@ -92,7 +92,7 @@ assistant_recall query="偏好"
 ## 自检
 
 ```powershell
-cd D:\Codes\DSH小插件\plugin-personal-core
+cd D:\Codes\dsh-personal-core
 npm.cmd run check            # node --check 全部保留文件
 node --test selfcheck/*.test.mjs   # 247/247
 ```
