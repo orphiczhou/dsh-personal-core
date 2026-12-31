@@ -46,6 +46,11 @@
   --agent-c1: #0f9b8e;
   --agent-c2: #d9730d;
   --agent-c3: #7a5af5;
+  /* Project activity levels: always paired with a visible text label (not color-only). */
+  --staff-activity-active: #178a55;
+  --staff-activity-recent: var(--agent-c0);
+  --staff-activity-idle: var(--pin);
+  --staff-activity-none: var(--border);
 }
 
 body[data-ds-dark-theme] {
@@ -62,6 +67,10 @@ body[data-ds-dark-theme] {
   --agent-c1: #45d0c2;
   --agent-c2: #ffb066;
   --agent-c3: #b39cff;
+  --staff-activity-active: #55c98f;
+  --staff-activity-recent: #6ea8ff;
+  --staff-activity-idle: rgb(151, 157, 166);
+  --staff-activity-none: rgba(255, 255, 255, 0.22);
 }
 
 html,
@@ -1642,7 +1651,7 @@ body.work-locked #staff {
 
 /* The voice badge: a 26px circle beside the new-conversation button. It is a
  * plain control inside the panel, never a drag surface. */
-#voice-button {
+#voice-button, #voice-chat-button {
   position: absolute;
   top: 13px;
   right: 46px;
@@ -1660,19 +1669,23 @@ body.work-locked #staff {
   -webkit-app-region: no-drag;
 }
 
-body.expand-down #voice-button {
+body.expand-down #voice-button, body.expand-down #voice-chat-button {
   top: auto;
   bottom: 13px;
 }
 
-#voice-button svg {
+#voice-button svg, #voice-chat-button svg {
   width: 14px;
   height: 14px;
 }
 
-#voice-button[aria-pressed="true"] {
+#voice-button[aria-pressed="true"], #voice-chat-button[aria-pressed="true"] {
   color: var(--white);
   background: var(--black);
+}
+
+#voice-chat-button {
+right: 78px;
 }
 
 /* The drawer fills the transcript area like the history list does, and never
@@ -2017,6 +2030,170 @@ body.expand-down #staff-drawer {
 
 .staff-row[data-status="running"] .staff-row-status {
   color: var(--black);
+}
+
+/* Project pane: latest activity time + activity level (color + text badge + tooltip).
+ * Tokens above have light/dark values; system-status text stays a neutral chip so
+ * active/paused/done/blocked and activity level never compete for the same color. */
+.staff-projects-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.staff-projects-meta-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 10px;
+  color: var(--pin);
+}
+
+.staff-project-legend-title {
+  font-weight: 600;
+  color: var(--black);
+  opacity: 0.78;
+}
+
+.staff-project-sort-hint {
+  opacity: 0.88;
+}
+
+.staff-project-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-size: 9.5px;
+  line-height: 13px;
+  color: var(--pin);
+}
+
+.staff-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.staff-activity-dot {
+  flex: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--staff-activity-none);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--staff-activity-none) 18%, transparent);
+}
+
+.staff-project[data-activity="active"] .staff-activity-dot,
+.staff-legend-item[data-activity="active"] .staff-activity-dot {
+  background: var(--staff-activity-active);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--staff-activity-active) 22%, transparent);
+}
+
+.staff-project[data-activity="recent"] .staff-activity-dot,
+.staff-legend-item[data-activity="recent"] .staff-activity-dot {
+  background: var(--staff-activity-recent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--staff-activity-recent) 22%, transparent);
+}
+
+.staff-project[data-activity="idle"] .staff-activity-dot,
+.staff-legend-item[data-activity="idle"] .staff-activity-dot {
+  background: var(--staff-activity-idle);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--staff-activity-idle) 18%, transparent);
+}
+
+.staff-project[data-activity="none"] .staff-activity-dot,
+.staff-legend-item[data-activity="none"] .staff-activity-dot {
+  background: var(--white);
+  border: 1px solid var(--staff-activity-none);
+  box-shadow: none;
+}
+
+.staff-project-row {
+  gap: 4px;
+}
+
+.staff-project-head {
+  align-items: flex-start;
+}
+
+.staff-project-head .staff-activity-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 3px;
+}
+
+.staff-project-meta {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+
+.staff-activity-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--staff-activity-idle) 30%, transparent);
+  border-radius: 6px;
+  color: var(--staff-activity-idle);
+  background: color-mix(in srgb, var(--staff-activity-idle) 11%, transparent);
+  font-size: 9px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.staff-project[data-activity="active"] .staff-activity-badge {
+  color: var(--staff-activity-active);
+  border-color: color-mix(in srgb, var(--staff-activity-active) 34%, transparent);
+  background: color-mix(in srgb, var(--staff-activity-active) 14%, transparent);
+}
+
+.staff-project[data-activity="recent"] .staff-activity-badge {
+  color: var(--staff-activity-recent);
+  border-color: color-mix(in srgb, var(--staff-activity-recent) 34%, transparent);
+  background: color-mix(in srgb, var(--staff-activity-recent) 14%, transparent);
+}
+
+.staff-project[data-activity="idle"] .staff-activity-badge {
+  color: var(--staff-activity-idle);
+}
+
+.staff-project[data-activity="none"] .staff-activity-badge {
+  color: var(--staff-activity-idle);
+  border-style: dashed;
+  border-color: var(--staff-activity-none);
+  background: transparent;
+}
+
+.staff-project-status {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: var(--pin);
+  background: var(--input-bg);
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.staff-project-activity-time {
+  flex: none;
+  color: var(--pin);
+  font-size: 9.5px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.staff-project[data-activity="active"] .staff-project-activity-time {
+  color: var(--staff-activity-active);
+}
+
+.staff-project[data-activity="recent"] .staff-project-activity-time {
+  color: var(--staff-activity-recent);
 }
 
 .staff-empty,
@@ -2529,9 +2706,9 @@ body.expand-down.expand-right #topbar {
   order: 6;
 }
 
-/* P3 R7 / M1: the mic is a full ball tile mirroring the corner ball, so it keeps
- * one circular footprint and — since round 2 — is sized by JS to exactly the
- * prompt's measured height (`--voice-size`), instead of a fixed 72px square. */
+/* P3 R7 / M1 + P7.24: the mic is a full ball tile mirroring the corner ball.
+ * JS writes `--voice-size`, capped at the empty-composer tile (COMPOSER_MIN_PX=72),
+ * so a grown multi-line prompt does not inflate the voice tiles / prompt padding. */
 #composer #voice-button {
   position: absolute;
   top: 0;
@@ -3125,5 +3302,75 @@ body.topbar-narrow.model-inline #topbar > #window-controls { grid-area: 1 / 6; }
 /* P7.11: 思考过程默认收起，只留标题行与一行摘要，和主会话一致；
  * 展开态（data-expanded）仍由 chat.css 的完整样式接管。 */
 #transcript .block[data-kind="reasoning"][data-variant="think"]:not([data-expanded]) .think-body {
-  display: none;
+display: none;
+}
+
+/* P8: 展开浮窗的独立语音对话按钮是一个 composer tile（P7.24 起高度封顶 72px），和左侧语音麦克风、
+* 右侧停止方块共用同一 --voice-size 高度（封顶 72px）、圆角半径、水平基线与图标尺寸。
+* 它紧挨麦克风右侧，再向右给正文让出两枚 tile 的 padding。 */
+#composer #voice-chat-button {
+position: absolute;
+top: 0;
+left: calc(var(--voice-size, var(--ball)) + 6px);
+right: auto;
+bottom: auto;
+z-index: 4;
+display: grid;
+place-items: center;
+width: var(--voice-size, var(--ball));
+height: var(--voice-size, var(--ball));
+transform: none;
+border: 0;
+border-radius: calc(var(--voice-size, var(--ball)) / 2);
+padding: 0;
+color: var(--black);
+background: var(--input-bg);
+cursor: pointer;
+-webkit-app-region: no-drag;
+}
+
+#composer #voice-chat-button svg {
+width: 24px;
+height: 24px;
+}
+
+#composer #voice-chat-button[aria-pressed="true"] {
+color: var(--white);
+background: var(--black);
+}
+
+#prompt,
+body.expand-right #prompt {
+padding-left: calc(var(--voice-size, var(--ball)) * 2 + 18px);
+}
+
+/* P9: 语音对话进行中，在圆球外沿点亮一圈流动变色粗线彩灯（窗口折叠时也可见）。
+* 外扩 7px 仍在 --chrome 12px 的透明窗边内；只做装饰，不拦截球的点击/拖动。 */
+body.voice-chat-active #ball::after {
+content: "";
+position: absolute;
+inset: -7px;
+z-index: 3;
+padding: 4px;
+border-radius: 50%;
+background: conic-gradient(from 0deg,
+  #22d3ee, #3b82f6, #8b5cf6, #ec4899, #f59e0b, #a3e635, #22d3ee);
+-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+-webkit-mask-composite: xor;
+mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+mask-composite: exclude;
+pointer-events: none;
+filter: drop-shadow(0 0 3px rgba(56, 189, 248, .7)) saturate(1.2);
+animation: voice-chat-ring 2.8s linear infinite;
+}
+
+@keyframes voice-chat-ring {
+0% { transform: rotate(0deg) scale(.985); filter: drop-shadow(0 0 3px rgba(56, 189, 248, .7)) saturate(1.15); }
+35% { transform: rotate(126deg) scale(1.025); filter: drop-shadow(0 0 6px rgba(168, 85, 247, .9)) saturate(1.35); }
+65% { transform: rotate(234deg) scale(1.045); filter: drop-shadow(0 0 7px rgba(236, 72, 153, .85)) saturate(1.35); }
+100% { transform: rotate(360deg) scale(.985); filter: drop-shadow(0 0 3px rgba(56, 189, 248, .7)) saturate(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+body.voice-chat-active #ball::after { animation: none; }
 }

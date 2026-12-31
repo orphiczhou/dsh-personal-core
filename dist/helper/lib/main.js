@@ -1996,7 +1996,8 @@ let lastAgentItems = [];
 * The page reports its pin as it loads, which can happen before this process has the host
 * socket. Keep the last value and send it on connect so the host never keeps a stale pin.
 */
-let lastPinned;
+	let lastPinned;
+	let lastViewExpanded;
 let voiceHotkeyTimer;
 /**
 * Global voice gestures. Electron's globalShortcut cannot distinguish the right
@@ -2010,6 +2011,7 @@ async function startVoiceHotkeyPolling() {
 		const user32 = koffi.load("user32.dll");
 		const GetAsyncKeyState = user32.func("short __stdcall GetAsyncKeyState(int)");
 		const VK_RCONTROL = 163;
+		const VK_LMENU = 164;
 		const VK_RMENU = 165;
 		let controlDown = false;
 		let altDown = false;
@@ -2023,17 +2025,12 @@ async function startVoiceHotkeyPolling() {
 		const altTap = createTapDetector({ maxTapMs: 500 });
 		voiceHotkeyTimer = setInterval(() => {
 			if (!win || win.isDestroyed()) return;
-			if (!win.isFocused()) {
-				altTap.reset();
-				altDown = false;
-				if (controlDown) {
-					controlDown = false;
-					win.webContents.send("orb:voice-hotkey", { key: "control", down: false });
-				}
-				return;
-			}
-			const control = (Number(GetAsyncKeyState(VK_RCONTROL)) & 32768) !== 0;
-			const alt = (Number(GetAsyncKeyState(VK_RMENU)) & 32768) !== 0;
+			const focused = win.isFocused();
+			const collapsedAlt = lastViewExpanded === false;
+			// 右 Ctrl 按住走独立于新语音对话热键的全局语音注入：不依赖 helper 焦点/展开状态，
+			// 也不经 Electron globalShortcut（voice_chat.hotkey 只注册自己的组合键）。
+			const controlState = Number(GetAsyncKeyState(VK_RCONTROL));
+			const control = (controlState & 32768) !== 0 || (controlState & 1) !== 0;
 			if (control !== controlDown) {
 				controlDown = control;
 				win.webContents.send("orb:voice-hotkey", {
@@ -2041,20 +2038,84 @@ async function startVoiceHotkeyPolling() {
 					down: control
 				});
 			}
-			if (alt && !altDown) altTap.press(Date.now(), true);
-			if (!alt && altDown) {
+			// 折叠成球时 Alt（左右均可）是全局语音对话开关，不依赖 helper 焦点；
+			// 展开或非折叠时 Alt 仍只在 helper 聚焦时走旧语音手势。
+			if (!focused && !collapsedAlt) {
+				// 丢弃未监听期间的 pressed-since-last-call 位，避免之后切回时被旧按键误触。
+				void GetAsyncKeyState(VK_RMENU);
+				void GetAsyncKeyState(VK_LMENU);
+				altTap.reset();
+				altDown = false;
+				return;
+			}
+			// 同时看当前按下位(0x8000)与“自上次轮询以来按下过”(0x0001)：
+			// 15ms 内完成的极短 Alt 点击即使已经松开也能被这一次轮询捕获。
+			const rightAltState = Number(GetAsyncKeyState(VK_RMENU));
+			const leftAltState = collapsedAlt ? Number(GetAsyncKeyState(VK_LMENU)) : 0;
+			const rightAlt = (rightAltState & 32768) !== 0 || (rightAltState & 1) !== 0;
+			const leftAlt = collapsedAlt && ((leftAltState & 32768) !== 0 || (leftAltState & 1) !== 0);
+			const alt = rightAlt || leftAlt;
+			if (control !== controlDown) {
+				controlDown = control;
+				win.webContents.send("orb:voice-hotkey", {
+					key: "control",
+					down: control
+				});
+			}
+			if (alt && !altDown) {
+				if (collapsedAlt) {
+					// 折叠球模式：Alt 是独立语音对话开关，按下沿立即触发，不等松手/500ms 轻点窗口；
+					// 避免快速点按或稍长按住被轮询间隔/轻点判定吞掉。
+					win.webContents.send("orb:voice-hotkey", { key: "alt", down: true });
+				} else {
+					altTap.press(Date.now(), true);
+				}
+			}
+			if (!alt && altDown && !collapsedAlt) {
 				const edge = altTap.release(Date.now(), true);
 				if (edge.start) win.webContents.send("orb:voice-hotkey", { key: "alt", down: true });
 			}
 			altDown = alt;
-		}, 35);
+		}, 15);
 	} catch (error) {
 		console.error(`dsh-orb helper: global voice hotkeys unavailable: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+let voiceChatConfigTimer;
+let voiceChatAccelRegistered = "";
+function readVoiceChatRuntimeForHelper() {
+	const home = process.env.DSH_HOME || join(app.getPath("home"), ".dsh");
+	try { return JSON.parse(readFileSync(join(home, "personal-core", "voice-chat-runtime.json"), "utf8")); } catch { return void 0; }
+}
+/** Reads ONLY the non-secret runtime view; registers a user-configurable global toggle. */
+function syncVoiceChatHotkey() {
+	if (quitting) return;
+	const runtime = readVoiceChatRuntimeForHelper();
+	const next = runtime && runtime.enabled === true && typeof runtime.hotkey === "string" ? runtime.hotkey.trim() : "";
+	if (next === voiceChatAccelRegistered) return;
+	if (voiceChatAccelRegistered !== "") {
+		try { globalShortcut.unregister(voiceChatAccelRegistered); } catch {}
+		voiceChatAccelRegistered = "";
+	}
+	if (next === "") return;
+	try {
+		const ok = globalShortcut.register(next, () => {
+			if (!win || win.isDestroyed()) return;
+			win.webContents.send("orb:voice-chat-toggle", "global-shortcut");
+		});
+		if (ok) voiceChatAccelRegistered = next;
+		else console.error("dsh-orb helper: voice chat hotkey unavailable");
+	} catch {
+		console.error("dsh-orb helper: voice chat hotkey invalid");
 	}
 }
 app.on("before-quit", () => {
 	quitting = true;
 	if (voiceHotkeyTimer !== void 0) clearInterval(voiceHotkeyTimer);
+	if (voiceChatConfigTimer !== void 0) clearInterval(voiceChatConfigTimer);
+	if (voiceChatAccelRegistered !== "") {
+		try { globalShortcut.unregister(voiceChatAccelRegistered); } catch {}
+	}
 	live?.destroy();
 });
 app.on("window-all-closed", () => {
@@ -2066,6 +2127,8 @@ app.whenReady().then(async () => {
 	if (process.platform === "darwin") app.dock?.hide();
 	win = openWindow();
 	void startVoiceHotkeyPolling();
+	voiceChatConfigTimer = setInterval(syncVoiceChatHotkey, 1000);
+	syncVoiceChatHotkey();
 	try {
 		overlays = await attachOverlays({
 			ball: () => win,
@@ -2466,12 +2529,19 @@ ipcMain.handle("orb:new-in-workspace", (event, workspaceId) => {
 	return createStaffSession(workspaceId);
 });
 ipcMain.handle("orb:voice-http-start", (event) => {
-	if (!fromBall(event)) return Promise.resolve({
-		ok: false,
-		error: "unauthorized"
-	});
-	return callVoiceRoute("start");
-});
+  if (!fromBall(event)) return Promise.resolve({
+  ok: false,
+  error: "unauthorized"
+  });
+  // Right Ctrl is a global hold gesture now, so the helper may not be the foreground
+  // window when start is requested. Bring it to front before injecting Ctrl+Win;
+  // WeChat dictation types into the focused window (the helper composer).
+  if (win && !win.isDestroyed()) {
+    win.show();
+    win.focus();
+  }
+  return callVoiceRoute("start");
+  });
 ipcMain.handle("orb:voice-http-stop", (event) => {
 	if (!fromBall(event)) return Promise.resolve({
 		ok: false,
@@ -2683,14 +2753,29 @@ ipcMain.on("orb:stop", (event) => {
 	if (!fromBall(event)) return;
 	write({ type: "stop" });
 });
-ipcMain.on("orb:pinned", (event, pinned) => {
-	if (!fromBall(event)) return;
-	lastPinned = pinned === true;
-	write({
-		type: "pinned",
-		pinned: lastPinned
+	ipcMain.on("orb:pinned", (event, pinned) => {
+		if (!fromBall(event)) return;
+		lastPinned = pinned === true;
+		write({
+			type: "pinned",
+			pinned: lastPinned
+		});
 	});
-});
+	ipcMain.on("orb:view-state", (event, state) => {
+		if (!fromBall(event)) return;
+		lastViewExpanded = state?.expanded === true;
+		write({
+			type: "view-state",
+			expanded: lastViewExpanded
+		});
+	});
+	ipcMain.on("orb:voice-chat-toggle", (event, reason) => {
+		if (!fromBall(event)) return;
+		write({
+			type: "voice-chat-toggle",
+			reason: typeof reason === "string" ? reason : "unknown"
+		});
+	});
 ipcMain.on("orb:activity", (event) => {
 	if (!fromBall(event)) return;
 	write({ type: "activity" });
@@ -2847,10 +2932,14 @@ function connect(attempt) {
 			token,
 			pid: process.pid
 		})}\n`);
-		if (lastPinned !== void 0) write({
-			type: "pinned",
-			pinned: lastPinned
-		});
+	if (lastPinned !== void 0) write({
+		type: "pinned",
+		pinned: lastPinned
+	});
+	if (lastViewExpanded !== void 0) write({
+		type: "view-state",
+		expanded: lastViewExpanded
+	});
 		const ids = chromeWindowIds();
 		if (ids.length > 0) write({
 			type: "chrome-windows",
@@ -2969,9 +3058,23 @@ function deliver(message) {
 		win.webContents.send("orb:voice-hold", record.hold === true);
 		return;
 	}
-	if (record.type === "voice-mode") {
-		const mode = record.mode;
-		if (mode === "off" || mode === "wake" || mode === "command" || mode === "interject") win.webContents.send("orb:voice-mode", mode);
+		if (record.type === "voice-mode") {
+			const mode = record.mode;
+			if (mode === "off" || mode === "wake" || mode === "command" || mode === "interject") win.webContents.send("orb:voice-mode", mode);
+			return;
+		}
+	if (record.type === "voice-chat-state") {
+		win.webContents.send("orb:voice-chat-state", {
+			active: record.active === true,
+			error: typeof record.error === "string" ? record.error : void 0
+		});
+		return;
+	}
+	if (record.type === "voice-chat-display") {
+		win.webContents.send("orb:voice-chat-display", {
+			panel: record.panel === true,
+			reason: typeof record.reason === "string" ? record.reason : ""
+		});
 		return;
 	}
 	if (record.type === "voice-level" && typeof record.value === "number") {

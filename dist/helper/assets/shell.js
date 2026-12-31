@@ -17,6 +17,13 @@ import {
   externalStopAction,
   consumeInsertOnlyEnter,
 } from '../../../lib/voice/voice-gesture.js'
+import {
+  sortStaffProjectsByActivity,
+  staffProjectActivity,
+  staffActivityLegend,
+  staffActivityUiText,
+  staffSnapshotNeedsRefresh,
+} from '../../../lib/project-activity-view.js'
 
 const api = window.dshOrb
 /** P3 R9: one gesture tracker for the right-Alt / right-Ctrl hotkey edges. */
@@ -27,6 +34,9 @@ const HINT_MS = 2600
 const FOCUS_RECHECK_MS = 600
 const STAFF_SYNC_MS = 800
 const STAFF_RECONCILE_MS = 1500
+const STAFF_RECHECK_MS = 1200
+const STAFF_RECHECK_MAX = 10
+const STAFF_AUTO_REFRESH_MS = 60_000
 const QUOTA_PEEK_CLOSE_MS = 300
 // P3 F3: how long a board expand may be deferred so a fast ball entry (12px ring
 // -> ball) can still resolve into a quota peek instead of the whole panel.
@@ -440,6 +450,7 @@ function main() {
   fontDec = document.querySelector('#font-dec')
   fontInc = document.querySelector('#font-inc')
   const voiceButton = document.querySelector('#voice-button')
+  const voiceChatButton = document.querySelector('#voice-chat-button')
   const agentStrip = document.querySelector('#agent-strip')
   const status = document.querySelector('#status')
   const ctxUsage = document.querySelector('#ctx-usage')
@@ -477,6 +488,10 @@ function main() {
   let pinned = false
   /** P6.3: a pin the user set by hand outlives the host idle unpin. */
   let userPinned = false
+  let voiceChatWanted = false
+  let voiceChatPinnedByStart = false
+  /** 长回复策略自动展开的浮窗：3 秒静默/手动收起/退出语音前，忽略普通 hover/blur 收起。 */
+  let voiceChatAutoPanel = false
   let voiceHold = false
   let pointerInside = false
   let running = false
@@ -531,6 +546,8 @@ function main() {
   let skipClick = false
   let skipDockCommit = false
   let suppressExpand = false
+  /** 点击浮球收起后的短暂悬停缓冲：窗口缩小时指针仍在球上，不能立刻被 hover 自动重新展开。 */
+  let hoverExpandBlockedUntil = 0
   let docked
   let dockHoverArmed = true
   let dockPointerInside = false
@@ -979,8 +996,9 @@ function main() {
     if (next) {
       // The conversation on screen is the one that may operate the desktop and the shell, so its
       // work must be visible: a wake turn from a background Code agent used to run behind a
-      // collapsed ball, where nothing on screen said the agent was busy.
-      void showWorkPanel()
+      // collapsed ball, where nothing on screen said the agent was busy. 语音对话态例外：
+      // 折叠球只亮彩灯保持原形态，不因回答/工具开始而自动展开并打断语音播报。
+      if (!voiceChatWanted) void showWorkPanel()
       const group = ensureProcess()
       if (!group.live) {
         group.live = true
@@ -1152,6 +1170,7 @@ function main() {
       return
     }
     if (suppressExpand) return
+    if (Date.now() < hoverExpandBlockedUntil) return
     if (expanded) {
       cancelExpandIntent()
       return
@@ -1285,6 +1304,8 @@ function main() {
       applyDirection(state)
       panel.hidden = false
       expanded = true
+      // 展开面板不结束正在进行的语音对话；右 Alt 在展开态仍由快捷键逻辑先退出对话再走原录入。
+      reportViewState()
       startCtxUsage()
       document.body.classList.add('expanded')
       stop.hidden = !stopShown()
@@ -1302,6 +1323,7 @@ function main() {
     // see the recording badge, and the injector must not stay pressed.
     stopVoiceFromOutside()
     expanded = false
+    reportViewState()
     stopCtxUsage()
     document.body.classList.remove('expanded')
     renderAgentStrip()
@@ -1331,6 +1353,7 @@ function main() {
     collapseTimer = setTimeout(() => {
       collapseTimer = undefined
       if (pinned || running || asking() || dragging || voiceHold || resizing) return
+      if (voiceChatWanted && voiceChatAutoPanel) return
       if (pointerInside || document.hasFocus()) return
       void setExpanded(false)
     }, COLLAPSE_MS)
@@ -1348,6 +1371,7 @@ function main() {
       focusRecheckTimer = undefined
       if (!expanded) return
       if (pointerInside || pinned || running || asking() || dragging || voiceHold || resizing) return
+      if (voiceChatWanted && voiceChatAutoPanel) return
       void Promise.resolve(api.isFocused?.()).then((focused) => {
         if (focused === true) return
         if (pointerInside || pinned || running || asking() || dragging || voiceHold || resizing) return
@@ -1359,6 +1383,7 @@ function main() {
   /** Focus left the panel: collapse a hover panel unless the user pinned it. */
   function collapseOnBlur(force) {
     if (pinned || asking() || voiceHold || resizing) return
+    if (voiceChatWanted && voiceChatAutoPanel) return
     // R4a: a maximized panel behaves like a pinned one — losing focus does not
     // shrink it back to the ball.
     if (document.body.classList.contains('maximized')) return
@@ -1428,6 +1453,10 @@ function main() {
     if (typeof api.reportPinned === 'function') api.reportPinned(pinned)
   }
 
+  function reportViewState() {
+    if (typeof api.reportViewState === 'function') api.reportViewState({ expanded })
+  }
+
   function assignPinned(next, explicit = false) {
     // P6.5: only a gesture the user made on purpose (ball click, pin button) is
     // remembered; implicit pins (prompt submit, host pin) may still fold on the
@@ -1456,8 +1485,84 @@ function main() {
   }
 
   function unpinFromHost() {
+    voiceChatWanted = false
+    voiceChatPinnedByStart = false
+    syncVoiceChatButton()
     assignPinned(false)
     if (!pointerInside) scheduleCollapse()
+  }
+
+  function syncVoiceChatButton() {
+    document.body.classList.toggle('voice-chat-active', voiceChatWanted)
+    if (voiceChatButton === null) return
+    voiceChatButton.setAttribute('aria-pressed', String(voiceChatWanted))
+    const title = voiceChatWanted ? '停止语音对话' : '语音对话：开始（参谋长回答）'
+    voiceChatButton.title = title
+    voiceChatButton.setAttribute('aria-label', title)
+  }
+
+  /**
+  * 独立语音对话开关。折叠球形态不展开、不 pin；展开面板点按钮时才临时 pin 住面板。
+  * 真正的会话状态由 host 广播 voice-chat-state 校准（唤醒、退下、右 Alt、按钮同源）。
+  */
+  async function toggleVoiceChat(reason = 'button') {
+    if (typeof api.voiceChatToggle !== 'function') return
+    if (voiceChatWanted) {
+      api.voiceChatToggle(reason)
+      return
+    }
+    voiceChatWanted = true
+    syncVoiceChatButton()
+    if (expanded && !pinned) {
+      // 仅展开面板里由按钮/热键启动时托住面板；折叠球唤醒与右 Alt 绝不展开。
+      voiceChatPinnedByStart = true
+      userPinned = false
+      assignPinned(true)
+    }
+    api.voiceChatToggle(reason)
+  }
+
+  function collapseVoiceChatAutoPanel(reason = 'host') {
+    if (!expanded) return
+    if (pinned || userPinned || dragging || running || asking() || voiceHold || resizing) return
+    void setExpanded(false)
+  }
+
+  function applyVoiceChatDisplay(state) {
+    const panel = state?.panel === true
+    const wasAuto = voiceChatAutoPanel
+    voiceChatAutoPanel = panel
+    document.body.classList.toggle('voice-chat-auto-panel', voiceChatAutoPanel)
+    if (voiceChatAutoPanel) {
+      // 长回复（预计 >10s）：仅展开、不 pin；收起由 host 3 秒静默计时或用户手势决定。
+      if (!expanded) void setExpanded(true)
+      return
+    }
+    const reason = typeof state?.reason === 'string' ? state.reason : 'host'
+    if (wasAuto || (!voiceChatWanted && reason !== 'sync' && reason !== 'wake')) {
+      collapseVoiceChatAutoPanel(reason)
+    }
+  }
+
+  function applyHostVoiceChatState(state) {
+    const active = state?.active === true
+    const wasAuto = voiceChatAutoPanel
+    voiceChatWanted = active
+    if (!active) {
+      voiceChatAutoPanel = false
+      document.body.classList.remove('voice-chat-auto-panel')
+    }
+    if (!active && voiceChatPinnedByStart) {
+      voiceChatPinnedByStart = false
+      if (!userPinned) {
+        assignPinned(false)
+        if (!pointerInside) scheduleCollapse()
+      }
+    }
+    if (active) voiceChatPinnedByStart = voiceChatPinnedByStart && expanded
+    if (typeof state?.error === 'string' && state.error !== '') showHint(state.error)
+    syncVoiceChatButton()
+    if (!active && wasAuto) collapseVoiceChatAutoPanel('voice-inactive')
   }
 
   function applyVoiceHold(hold) {
@@ -1465,10 +1570,12 @@ function main() {
     document.body.classList.toggle('voice-hold', voiceHold)
     stop.hidden = !stopShown()
     if (voiceHold) {
-      void setExpanded(true)
+      // 折叠球语音对话：短回复/普通播报不再自动弹开；只有长回复策略显式展开了浮窗。
+      if (voiceChatAutoPanel) void setExpanded(true)
       return
     }
-    if (!pinned && !running && !asking() && !pointerInside) scheduleCollapse()
+    if (voiceChatWanted && voiceChatAutoPanel) return
+    if (expanded && !pinned && !running && !asking() && !pointerInside) scheduleCollapse()
   }
 
   async function acceptVoicePrompt(text) {
@@ -1516,15 +1623,18 @@ function main() {
   }
 
   /**
-   * P3 M1: the mic is exactly as tall as the prompt and bottom-aligned. CSS reads
-   * --voice-size for width, height and radius (a grown 2-3 line composer keeps the
-   * mic flush with its bottom edge instead of a fixed 72x72 square). Measuring is
-   * safe: the mic is absolutely positioned, so it never feeds back into layout.
+   * P3 M1 / P7.24: measure the prompt, but cap --voice-size at the normal empty
+   * composer tile size (COMPOSER_MIN_PX). A grown multi-line composer (e.g. WeChat
+   * batch dictation) must NOT enlarge the mic/voice-dialog/stop tiles or grow the
+   * prompt's left padding (which squeezed the editable text to zero width).
+   * Measuring is safe: the tiles are absolutely positioned, so they never feed
+   * back into layout.
    */
   function syncVoiceSize() {
     if (voiceButton === null) return
-    const height = Math.round(prompt.getBoundingClientRect().height)
-    if (!(height > 0)) return
+    const measured = Math.round(prompt.getBoundingClientRect().height)
+    if (!(measured > 0)) return
+    const height = Math.min(measured, COMPOSER_MIN_PX)
     document.body.style.setProperty('--voice-size', `${height}px`)
   }
 
@@ -2935,6 +3045,7 @@ function main() {
       renderStaff()
       void loadStaff()
     }
+    syncStaffAutoRefresh()
     syncQuestion()
   }
 
@@ -2966,6 +3077,7 @@ function main() {
           && typeof response.parsed === 'object' && response.parsed !== null) {
           staffState = response.parsed
           staffErrorText = ''
+          scheduleStaffRecheck(response.parsed)
         } else {
           staffErrorText = messages.staffLoadFailed.replace('{reason}', staffReasonText(response))
         }
@@ -3005,6 +3117,43 @@ function main() {
     }, STAFF_SYNC_MS)
   }
 
+  /**
+   * 宿主 staff 缓存是 stale-while-revalidate：冷/旧缓存会先返回旧快照并在后台刷新，
+   * 但一次 loadStaff 只请求一次，旧活动时间（>1h 后全变灰）就会一直挂在页面上。
+   * 收到旧 generatedAt 时在后台刷新完成后补拉几次，直到快照更新；绝不阻塞首屏。
+   */
+  function scheduleStaffRecheck(state) {
+    if (staffRecheckTimer !== undefined) {
+      clearTimeout(staffRecheckTimer)
+      staffRecheckTimer = undefined
+    }
+    if (!staffSnapshotNeedsRefresh(state)) {
+      staffRecheckCount = 0
+      return
+    }
+    if (staffRecheckCount >= STAFF_RECHECK_MAX) return
+    staffRecheckCount += 1
+    staffRecheckTimer = setTimeout(() => {
+      staffRecheckTimer = undefined
+      if (!pageClosed() && sidebarTab !== null) void loadStaff()
+    }, STAFF_RECHECK_MS)
+  }
+
+  /** 「项目/会话」侧栏打开期间每分钟刷新一次，活动分级随宿主缓存更新。 */
+  function syncStaffAutoRefresh() {
+    const shouldRefresh = !pageClosed() && sidebarTab !== null
+    if (shouldRefresh) {
+      if (staffAutoTimer === undefined) {
+        staffAutoTimer = setInterval(() => {
+          if (!pageClosed() && sidebarTab !== null) void loadStaff()
+        }, STAFF_AUTO_REFRESH_MS)
+      }
+    } else if (staffAutoTimer !== undefined) {
+      clearInterval(staffAutoTimer)
+      staffAutoTimer = undefined
+    }
+  }
+
   function staffReasonText(response) {
     if (response !== null && typeof response === 'object') {
       const reason = response.error
@@ -3018,6 +3167,9 @@ function main() {
   let staffLoadPromise
   let staffSyncTimer
   let staffReconcileTimer
+  let staffRecheckTimer
+  let staffRecheckCount = 0
+  let staffAutoTimer
   /**
    * P3 F9: sessions the renderer knows about but the host snapshot has not
    * returned yet. The host serves /staff/state from a 1500ms cache and the
@@ -3428,7 +3580,10 @@ function main() {
       staffDrawerBody.append(loading)
       return
     }
-    const projects = Array.isArray(state.projects) ? state.projects : []
+    const now = Date.now()
+    const lang = messages === zh ? 'zh' : 'en'
+    const ui = staffActivityUiText(lang)
+    const projects = sortStaffProjectsByActivity(Array.isArray(state.projects) ? state.projects : [])
     const projectsError = typeof state.projectsError === 'string' ? state.projectsError : ''
     if (projects.length > 0 || projectsError !== '') {
       if (projectsError !== '') {
@@ -3437,9 +3592,44 @@ function main() {
         error.textContent = projectsError
         staffDrawerBody.append(error)
       }
+      if (projects.length > 0) {
+        // 图例与每行 tooltip 同时给文字说明，颜色不是唯一信息通道。
+        const meta = document.createElement('div')
+        meta.className = 'staff-projects-meta'
+        const metaHead = document.createElement('div')
+        metaHead.className = 'staff-projects-meta-head'
+        const legendTitle = document.createElement('span')
+        legendTitle.className = 'staff-project-legend-title'
+        legendTitle.textContent = ui.legendTitle
+        const sortHint = document.createElement('span')
+        sortHint.className = 'staff-project-sort-hint'
+        sortHint.textContent = ui.sortHint
+        metaHead.append(legendTitle, sortHint)
+        const legend = document.createElement('div')
+        legend.className = 'staff-project-legend'
+        legend.setAttribute('role', 'note')
+        legend.setAttribute('aria-label', ui.legendTitle)
+        for (const entry of staffActivityLegend(lang)) {
+          const chip = document.createElement('span')
+          chip.className = 'staff-legend-item'
+          chip.dataset.activity = entry.level
+          chip.title = lang === 'en'
+            ? `${entry.hint} (${entry.range})`
+            : `${entry.hint}（${entry.range}）`
+          const dot = document.createElement('span')
+          dot.className = 'staff-activity-dot'
+          dot.setAttribute('aria-hidden', 'true')
+          const label = document.createElement('span')
+          label.textContent = entry.label
+          chip.append(dot, label)
+          legend.append(chip)
+        }
+        meta.append(metaHead, legend)
+        staffDrawerBody.append(meta)
+      }
       const list = document.createElement('ul')
       list.className = 'staff-group staff-projects'
-      for (const project of projects) appendStaffProject(list, project)
+      for (const project of projects) appendStaffProject(list, project, now, lang)
       if (list.childElementCount > 0) staffDrawerBody.append(list)
     } else {
       const empty = document.createElement('p')
@@ -3603,20 +3793,49 @@ function main() {
     return String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0')
   }
 
-  function appendStaffProject(list, project) {
+  function appendStaffProject(list, project, now = Date.now(), lang = 'zh') {
     if (project === null || typeof project !== 'object') return
+    const ui = staffActivityUiText(lang)
+    const sep = lang === 'en' ? ': ' : '：'
+    const activity = staffProjectActivity(project, now, lang)
     const item = document.createElement('li')
     item.className = 'staff-node staff-project'
+    item.dataset.activity = activity.level
     const row = document.createElement('div')
-    row.className = 'staff-row static'
+    row.className = 'staff-row static staff-project-row'
+    row.dataset.activity = activity.level
+    const head = document.createElement('span')
+    head.className = 'staff-row-head staff-project-head'
+    const dot = document.createElement('span')
+    dot.className = 'staff-activity-dot'
+    dot.setAttribute('aria-hidden', 'true')
     const title = document.createElement('span')
     title.className = 'staff-row-title'
-    title.textContent = typeof project.title === 'string' && project.title !== '' ? project.title : String(project.id ?? messages.untitled)
+    const titleText = typeof project.title === 'string' && project.title !== '' ? project.title : String(project.id ?? messages.untitled)
+    title.textContent = titleText
+    head.append(dot, title)
+    const meta = document.createElement('span')
+    meta.className = 'staff-row-meta staff-project-meta'
+    const badge = document.createElement('span')
+    badge.className = 'staff-activity-badge'
+    badge.textContent = activity.label
+    const time = document.createElement('span')
+    time.className = 'staff-project-activity-time'
+    time.textContent = activity.relative
+    const statusText = typeof project.status === 'string' && project.status !== '' ? project.status : 'unknown'
     const status = document.createElement('span')
-    status.className = 'staff-row-status'
-    status.textContent = typeof project.status === 'string' ? project.status : ''
-    row.append(title, status)
-    if (typeof project.path === 'string' && project.path !== '') row.title = project.path
+    status.className = 'staff-project-status'
+    status.textContent = statusText
+    meta.append(badge, status, time)
+    row.append(head, meta)
+    const projectPath = typeof project.path === 'string' ? project.path : ''
+    row.title = [
+      titleText,
+      projectPath !== '' ? `${ui.path}${sep}${projectPath}` : '',
+      `${ui.status}${sep}${statusText}`,
+      `${ui.lastActivity}${sep}${activity.relative}${activity.absolute !== '' ? ` (${activity.absolute})` : ''}`,
+      `${ui.activity}${sep}${activity.label}${sep}${activity.hint}`,
+    ].filter((part) => part !== '').join('\n')
     item.append(row)
     list.append(item)
   }
@@ -4226,15 +4445,21 @@ function main() {
       skipClick = false
       return
     }
-    // P6: pin is sticky — clicking the ball only expands/collapses the panel;
-    // unpinning happens through the pin button so a pinned panel never collapses by accident.
-    if (!pinned) {
-      assignPinned(true, true)
-      await setExpanded(true)
+    // 点击浮球是纯粹的开关：只要当前已展开就收起（无论 hover 展开还是手动 pin），
+    // 收起同时解除 pin；展开时才 pin 住。收起后短暂屏蔽 hover 自动展开，避免
+    // 窗口缩小令指针重新触发 pointerenter，看起来像“点击收起失败/又弹开”。
+    if (expanded) {
+      cancelExpandIntent()
+      hoverExpandBlockedUntil = Date.now() + 650
+      suppressExpand = true
+      if (pinned || userPinned) assignPinned(false, true)
+      void setExpanded(false, true)
       return
     }
-    if (expanded) void setExpanded(false, true)
-    else await setExpanded(true)
+    hoverExpandBlockedUntil = 0
+    suppressExpand = false
+    assignPinned(true, true)
+    await setExpanded(true)
   })
   ball.addEventListener('pointercancel', () => { void finishGesture() })
   ball.addEventListener('lostpointercapture', () => { void finishGesture() })
@@ -4243,6 +4468,7 @@ function main() {
   // peek window instead of expanding the whole panel.
   ball.addEventListener('mouseenter', () => {
     if (docked !== undefined || dragging || expanded || pointerHeld) return
+    if (Date.now() < hoverExpandBlockedUntil) return
     if (quotaRows.length === 0) return
     // P3 F3: reaching the ball resolves the deferred board expand into a peek.
     cancelExpandIntent()
@@ -4896,6 +5122,10 @@ function main() {
   if (voiceButton !== null) {
     voiceButton.addEventListener('click', () => { toggleVoice() })
   }
+  if (voiceChatButton !== null) {
+    voiceChatButton.addEventListener('click', () => { void toggleVoiceChat('button') })
+    syncVoiceChatButton()
+  }
   if (pinButton !== null) {
     pinButton.addEventListener('click', () => {
       const next = !pinned
@@ -4926,6 +5156,15 @@ function main() {
     api.onVoiceHotkey((payload) => {
       if (payload === null || typeof payload !== 'object') return
       if (payload.key !== 'control' && payload.key !== 'alt') return
+      // 折叠成球：右 Alt 复用为语音对话开关，不展开面板；展开后完全保留原语音录入语义。
+      if (payload.key === 'alt' && payload.down === true && !expanded) {
+        if (typeof api.voiceChatToggle === 'function') void toggleVoiceChat('alt')
+        return
+      }
+      // 展开且语音对话正开着时，右 Alt 要交回原语音录入：先退出对话再处理原手势。
+      if (payload.key === 'alt' && payload.down === true && expanded && voiceChatWanted) {
+        api.voiceChatToggle?.('alt')
+      }
       const source = payload.key
       const edge = payload.down === true ? voiceGesture.down(source) : voiceGesture.up(source)
       applyVoiceGestureAction(edge?.action)
@@ -5065,6 +5304,9 @@ function main() {
   // P3 R8: the onVoiceMode/onVoiceLevel/onVoiceSpeech events fed the removed
   // voice-input meter; the mic state is the badge, so the renderer ignores them.
   api.onVoicePrompt?.((text) => { void acceptVoicePrompt(text) })
+  api.onVoiceChatToggle?.(() => { void toggleVoiceChat('global-shortcut') })
+  api.onVoiceChatState?.((state) => { applyHostVoiceChatState(state) })
+  api.onVoiceChatDisplay?.((state) => { applyVoiceChatDisplay(state) })
   api.onAttach((text) => {
     if (typeof text !== 'string' || text === '') return
     // "Send to Agent" is the user asking to talk to it, so this must land where a turn does:
@@ -5280,6 +5522,7 @@ function main() {
   // A fresh page starts unpinned. Say so even when nothing changed here: the host may still
   // hold the previous page's pin, and a pinned host would listen for commands with no page.
   reportPinned()
+  reportViewState()
   // A fresh page starts with no expansion or strip classes while the window keeps whatever
   // the host applied: ask for the geometry once, before the first hover, so the panel is
   // placed correctly even if the load raced the state message.

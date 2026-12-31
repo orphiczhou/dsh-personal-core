@@ -83,6 +83,12 @@ contextBridge.exposeInMainWorld('dshOrb', {
   reportPinned(pinned) {
     ipcRenderer.send('orb:pinned', pinned === true)
   },
+  reportViewState(state) {
+    ipcRenderer.send('orb:view-state', { expanded: state?.expanded === true })
+  },
+  voiceChatToggle(reason) {
+    ipcRenderer.send('orb:voice-chat-toggle', typeof reason === 'string' ? reason : 'unknown')
+  },
   reportActivity() {
     ipcRenderer.send('orb:activity')
   },
@@ -242,5 +248,14 @@ contextBridge.exposeInMainWorld('dshOrb', {
   },
   onVoicePrompt(callback) {
     ipcRenderer.on('orb:voice-prompt', (_event, text) => callback(text))
+  },
+  onVoiceChatToggle(callback) {
+    ipcRenderer.on('orb:voice-chat-toggle', () => callback())
+  },
+  onVoiceChatState(callback) {
+    ipcRenderer.on('orb:voice-chat-state', (_event, state) => callback(state))
+  },
+  onVoiceChatDisplay(callback) {
+    ipcRenderer.on('orb:voice-chat-display', (_event, state) => callback(state))
   },
 })
