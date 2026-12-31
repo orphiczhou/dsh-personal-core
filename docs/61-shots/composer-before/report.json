@@ -1,0 +1,142 @@
+{
+  "generatedAt": "2026-12-29T12:34:10.789Z",
+  "window": {
+    "width": 460,
+    "height": 760
+  },
+  "longTextLength": 600,
+  "empty": {
+    "bodyClass": "model-inline expand-left expand-up sidebar-left expanded pinned",
+    "innerWidth": 448,
+    "innerHeight": 700,
+    "composer": {
+      "x": 28.89,
+      "y": 615.11,
+      "width": 306.22,
+      "height": 72,
+      "display": "block",
+      "visibility": "visible",
+      "scrollHeight": 72
+    },
+    "prompt": {
+      "x": 40.89,
+      "y": 615.11,
+      "width": 282.22,
+      "height": 72,
+      "display": "block",
+      "visibility": "visible",
+      "clientWidth": 277,
+      "clientHeight": 72,
+      "scrollWidth": 277,
+      "scrollHeight": 120,
+      "paddingLeft": 162,
+      "paddingRight": 8,
+      "contentWidth": 107,
+      "textLength": 0
+    },
+    "voice": {
+      "x": 28.89,
+      "y": 615.11,
+      "width": 72,
+      "height": 72,
+      "display": "grid",
+      "visibility": "visible"
+    },
+    "voiceChat": {
+      "x": 106.89,
+      "y": 615.11,
+      "width": 72,
+      "height": 72,
+      "display": "grid",
+      "visibility": "visible"
+    },
+    "vars": {
+      "composerHeight": "var(--ball)",
+      "voiceSize": "72px"
+    },
+    "promptTextTail": "",
+    "focused": true
+  },
+  "long": {
+    "bodyClass": "model-inline expand-left expand-up sidebar-left expanded pinned composer-capped",
+    "innerWidth": 448,
+    "innerHeight": 700,
+    "composer": {
+      "x": 28.89,
+      "y": 555.11,
+      "width": 306.22,
+      "height": 132,
+      "display": "block",
+      "visibility": "visible",
+      "scrollHeight": 132
+    },
+    "prompt": {
+      "x": 40.89,
+      "y": 555.11,
+      "width": 290,
+      "height": 132,
+      "display": "block",
+      "visibility": "visible",
+      "clientWidth": 290,
+      "clientHeight": 132,
+      "scrollWidth": 304,
+      "scrollHeight": 11844,
+      "paddingLeft": 282,
+      "paddingRight": 8,
+      "contentWidth": 0,
+      "textLength": 600
+    },
+    "voice": {
+      "x": 28.89,
+      "y": 555.11,
+      "width": 132,
+      "height": 132,
+      "display": "grid",
+      "visibility": "visible"
+    },
+    "voiceChat": {
+      "x": 166.89,
+      "y": 555.11,
+      "width": 132,
+      "height": 132,
+      "display": "grid",
+      "visibility": "visible"
+    },
+    "vars": {
+      "composerHeight": "132.00119999999998px",
+      "voiceSize": "132px"
+    },
+    "promptTextTail": "第10行：这是模拟微信批量语音连续听写落进浮窗输入框的较长文本，用来验证多行输入不会把输入框挤小、也不会让语音按钮变大。",
+    "focused": true
+  },
+  "checks": {
+    "promptVisible": true,
+    "composerGrowsForLongText": true,
+    "voiceButtonSizeStable": false,
+    "voiceChatButtonSizeStable": false,
+    "buttonsDoNotGrow": false,
+    "promptPaddingStable": false,
+    "promptContentNotSqueezed": false
+  },
+  "layoutOk": false,
+  "summary": {
+    "empty": {
+      "composer": 72,
+      "prompt": 72,
+      "promptContentWidth": 107,
+      "paddingLeft": 162,
+      "voice": 72,
+      "voiceChat": 72,
+      "voiceSize": "72px"
+    },
+    "long": {
+      "composer": 132,
+      "prompt": 132,
+      "promptContentWidth": 0,
+      "paddingLeft": 282,
+      "voice": 132,
+      "voiceChat": 132,
+      "voiceSize": "132px"
+    }
+  }
+}

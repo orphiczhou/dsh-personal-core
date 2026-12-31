@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proma bot 跨工作区调度：已有、缺口与最小建议 · 2026-12-29</title>
+<script>
+(function () {
+  var root = document.documentElement;
+  root.className += ' js';
+  try {
+    var m = localStorage.getItem('html-explainer-theme');
+    if (m === 'light' || m === 'dark') root.setAttribute('data-theme', m);
+  } catch (e) { /* 无存储权限 */ }
+})();
+</script>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --ink:#17212f; --ink2:#33414f; --muted:#67737f;
+    --line:#e1e7ee; --line2:#cfd8e3; --brand:#2f6fed; --soft:#eaf1ff;
+    --ok:#177a4c; --ok-soft:#e7f6ee; --ok-line:#b7e0c9;
+    --warn:#9a5b00; --warn-soft:#fff4e2; --warn-line:#f0d9ad;
+    --bad:#b42318; --bad-soft:#fdeceb; --bad-line:#f3c9c4;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 26px rgba(16,24,40,.06);
+    --radius:16px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0e1520; --card:#151f2c; --ink:#e8eef7; --ink2:#c3d0e0; --muted:#9bacbf;
+    --line:#243141; --line2:#314156; --brand:#6ea1ff; --soft:#1a2740;
+    --ok:#58d29a; --ok-soft:#122a20; --ok-line:#24503c;
+    --warn:#f0b45a; --warn-soft:#2a2010; --warn-line:#574221;
+    --bad:#ff8a80; --bad-soft:#2c1614; --bad-line:#5a2b27;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px rgba(0,0,0,.35);
+  }
+  @media (prefers-color-scheme: dark){
+    html:not([data-theme="light"]){
+      --bg:#0e1520; --card:#151f2c; --ink:#e8eef7; --ink2:#c3d0e0; --muted:#9bacbf;
+      --line:#243141; --line2:#314156; --brand:#6ea1ff; --soft:#1a2740;
+      --ok:#58d29a; --ok-soft:#122a20; --ok-line:#24503c;
+      --warn:#f0b45a; --warn-soft:#2a2010; --warn-line:#574221;
+      --bad:#ff8a80; --bad-soft:#2c1614; --bad-line:#5a2b27;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:64px}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.72;font-size:16px;
+    font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+    -webkit-font-smoothing:antialiased;transition:background .18s,color .18s}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+  h1,h2,h3,h4{margin:0;line-height:1.32}
+  h2{font-size:25px}h3{font-size:18px}h4{font-size:15px}
+  p{margin:.55em 0}
+  a{color:var(--brand);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.86em;background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 5px;word-break:break-all}
+  .muted{color:var(--muted)}
+  .small{font-size:13.2px}
+  .topbar{position:sticky;top:0;z-index:30;backdrop-filter:blur(8px);
+    background:color-mix(in srgb, var(--card) 90%, transparent);border-bottom:1px solid var(--line)}
+  .topbar .inner{max-width:1120px;margin:0 auto;padding:8px 22px;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+  .topbar .brand{font-weight:700;font-size:14px;margin-right:auto;color:var(--ink2)}
+  .btn{font:inherit;font-size:13px;font-weight:600;cursor:pointer;border:1.5px solid var(--line2);
+    background:var(--card);color:var(--ink2);border-radius:999px;padding:5px 12px;transition:.15s}
+  .btn:hover{border-color:var(--brand);color:var(--brand)}
+  .btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .path-fallback{flex-basis:100%;font-size:12.4px;color:var(--muted);margin-top:2px}
+  .path-fallback code{user-select:all;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .jsoff{margin:14px auto 0;max-width:1120px;padding:0 22px}
+  .jsoff .box{border:1px solid var(--warn-line);background:var(--warn-soft);color:var(--warn);
+    border-radius:12px;padding:11px 14px;font-size:13.6px;line-height:1.6}
+  html.js .jsoff{display:none}
+  .hero{padding:34px 0 22px;background:linear-gradient(160deg,var(--card),var(--bg))}
+  .hero .kicker{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
+  .hero h1{font-size:24px;margin-top:8px;letter-spacing:.2px;max-width:960px}
+  .hero .sub{margin-top:10px;color:var(--ink2);max-width:920px;font-size:16.5px}
+  .hero .meta{margin-top:12px;font-size:12.8px;color:var(--muted)}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);
+    background:var(--card);font-size:12.5px;color:var(--ink2);font-weight:600}
+  .badge.ok{color:var(--ok);border-color:var(--ok-line);background:var(--ok-soft)}
+  .badge.warn{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
+  .badge.bad{color:var(--bad);border-color:var(--bad-line);background:var(--bad-soft)}
+  .toc{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+  .toc a{display:inline-block;padding:5px 11px;border-radius:999px;border:1px solid var(--line2);
+    background:var(--card);color:var(--ink2);font-size:12.4px}
+  .toc a:hover{border-color:var(--brand);color:var(--brand);text-decoration:none}
+  main{padding:18px 0 0}
+  section{scroll-margin-top:72px}
+  .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--card);
+    box-shadow:var(--shadow);padding:22px 24px;margin-top:18px}
+  .sec-head{display:flex;gap:12px;align-items:baseline;margin-bottom:10px}
+  .sec-no{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--line2);
+    border-radius:999px;padding:2px 8px}
+  .lead{font-size:16.2px;color:var(--ink2)}
+  .ev{display:block;margin-top:12px;font-size:12.8px;color:var(--muted);line-height:1.55}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .kpi .k{font-size:12px;color:var(--muted);font-weight:600}
+  .kpi .v{font-size:19px;font-weight:800;margin-top:2px;line-height:1.35}
+  .kpi .n{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.45}
+  .kpi.ok .v{color:var(--ok)}.kpi.warn .v{color:var(--warn)}.kpi.bad .v{color:var(--bad)}.kpi.brand .v{color:var(--brand)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .mini{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .mini h3{font-size:15.5px;margin-bottom:4px}
+  .mini p,.mini li{font-size:13.6px;color:var(--ink2);margin:.25em 0}
+  .mini ul{margin:.35em 0;padding-left:1.2em}
+  .mini code{font-size:.84em}
+  .callout{border-left:4px solid var(--brand);background:var(--soft);border-radius:10px;padding:11px 14px;margin:12px 0;color:var(--ink2);font-size:14.4px}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .figure{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px;margin-top:14px}
+  .figure figcaption{font-size:12.8px;color:var(--muted);padding:6px 6px 2px;line-height:1.55}
+  .figure svg{display:block;width:100%;height:auto}
+  .dbox{fill:var(--card);stroke:var(--line2);stroke-width:1.5}
+  .dbox-accent{fill:var(--soft);stroke:var(--brand);stroke-width:1.8}
+  .dbox-warn{fill:var(--warn-soft);stroke:var(--warn-line);stroke-width:1.4;stroke-dasharray:5 4}
+  .dtxt{fill:var(--ink);font-size:14px;font-weight:700}
+  .dsub{fill:var(--muted);font-size:11.5px}
+  .dline{stroke:var(--muted);stroke-width:1.5;fill:none}
+  .dlabel{fill:var(--muted);font-size:11px}
+  .table-wrap{overflow-x:auto;margin-top:8px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:4px}
+  th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+  th{background:var(--bg);font-size:12.8px;color:var(--ink2)}
+  td code{font-size:.82em}
+  .subhead{font-size:16px;margin:16px 0 5px}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:4px;white-space:nowrap;border:1px solid var(--line2)}
+  .tag.ok{background:var(--ok-soft);color:var(--ok);border-color:var(--ok-line)}
+  .tag.partial{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-line)}
+  .tag.no{background:var(--bad-soft);color:var(--bad);border-color:var(--bad-line)}
+  .tag.p0{background:var(--bad-soft);color:var(--bad);border-color:var(--bad-line)}
+  .tag.p1{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-line)}
+  .tag.p2{background:var(--soft);color:var(--brand);border-color:var(--line2)}
+  details.tl{border:1px solid var(--line);border-radius:12px;background:var(--card);margin-top:10px;overflow:hidden}
+  details.tl summary{cursor:pointer;padding:11px 15px;font-weight:600;font-size:14.7px;list-style:none;display:flex;gap:10px;align-items:baseline}
+  details.tl summary::-webkit-details-marker{display:none}
+  details.tl summary .chev{margin-left:auto;color:var(--muted);font-size:11px;transition:transform .18s}
+  details.tl[open] summary .chev{transform:rotate(90deg)}
+  details.tl .body{padding:2px 16px 14px;border-top:1px solid var(--line);font-size:14px;color:var(--ink2)}
+  details.tl .body p{margin:.5em 0}
+  details.tl .body ul{margin:.35em 0;padding-left:1.2em}
+  details.tl .body li{margin:.22em 0}
+  .recs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .rec{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .rec h3{font-size:14.8px;margin-bottom:3px}
+  .rec p{font-size:13.1px;color:var(--ink2);margin:.32em 0}
+  .rec b{color:var(--ink)}
+  .src{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:8px}
+  .src .item{border-top:1px solid var(--line);padding-top:8px;font-size:13px;color:var(--ink2);break-inside:avoid}
+  .src .item b{display:block;font-size:13.2px;color:var(--ink)}
+  .src .item code{font-size:.82em}
+  footer{border-top:1px solid var(--line);margin-top:36px;padding:22px 0 40px;background:var(--bg)}
+  footer p{font-size:13px;color:var(--muted);margin:.3em 0}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+    background:var(--ink);color:var(--bg);font-size:13.4px;padding:9px 16px;border-radius:999px;
+    transition:opacity .18s,transform .18s;z-index:50;max-width:80vw}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:1060px){ .kpis{grid-template-columns:repeat(2,1fr)} .grid2,.recs,.src{grid-template-columns:1fr} }
+  @media (max-width:720px){ .card{padding:18px 16px} .wrap{padding:0 14px} .hero h1{font-size:23px} .topbar .inner{padding:8px 14px} th,td{padding:7px} }
+  @media print{
+    .topbar,.jsoff,#toast{display:none!important}
+    body{background:#fff;color:#111}
+    .card,.figure,.mini,details,.rec{box-shadow:none;border-color:#ccc;break-inside:avoid}
+    html.js .jsoff{display:none}
+    a{color:#111;text-decoration:underline}
+  }
+</style>
+</head>
+<body data-page-path="D:\Codes\dsh-personal-core\docs\57-proma-bot-workspace-management-gap.html">
+
+<div class="topbar">
+  <div class="inner">
+    <span class="brand">Proma bot × 跨工作区调度 · 窄口径核对</span>
+    <button class="btn" id="theme-toggle" type="button" aria-pressed="false">🌗 自动</button>
+    <button class="btn" id="copy-path" type="button">复制本页路径</button>
+    <button class="btn" id="expand-btn" type="button">展开全部</button>
+    <button class="btn" id="print-btn" type="button">打印 / PDF</button>
+  </div>
+</div>
+
+<div class="jsoff">
+  <div class="box"><b>当前是静态预览：脚本未启用。</b>正文、图表与折叠项仍然可读；主题切换、复制路径等交互不可用。在可交互浏览器中打开本文件即可启用。</div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">范围限定 · 只回答一个问题</div>
+    <h1>Proma bot 已经能“指挥”别的会话，但还缺一层“调度”</h1>
+    <p class="sub">只盘点 bot 管理其它工作区/会话有关的能力：发现、读取、发送、创建、归档、回执、路由与治理。不是完整 bot 实现报告。</p>
+    <div class="badges">
+      <span class="badge ok">本机安装版 0.25.62</span>
+      <span class="badge warn">开源 upstream HEAD 0.19.59</span>
+      <span class="badge">只读 · 静态代码核对</span>
+      <span class="badge">不含凭据 / 个人资料 / 会话原文</span>
+    </div>
+    <div class="meta">事实截至 <b>2026-12-29</b> · 单文件、离线可开 · 本页不改变 Proma 或 DSH 的任何代码与状态</div>
+    <nav class="toc" aria-label="页内目录">
+      <a href="#summary">01 一页看懂</a>
+      <a href="#versions">02 版本与口径</a>
+      <a href="#existing">03 现有能力</a>
+      <a href="#gaps">04 差距表</a>
+      <a href="#key-gaps">05 关键缺口</a>
+      <a href="#recommend">06 最小建议</a>
+      <a href="#sources">07 证据与边界</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section id="summary">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">01</span><h2>一页看懂</h2></div>
+      <p class="lead"><b>Proma 已有 session 工具；缺的是“跨工作区调度闭环”。</b>本机 bot 主会话可以列出全部工作区的会话、读历史与上下文、跨区发消息、建会话、归档。但“谁有权做、任务算谁的、做完谁被叫醒、先找哪个根会话”还没有成为可执行系统。</p>
+      <div class="callout"><b>一句话：</b>session 工具是“会话 API 的代理”；参谋长式调度是“项目账本 + 任务回执 + 验收”。该补的是后者，而不是再堆几个工具。</div>
+      <div class="kpis">
+        <div class="kpi ok"><div class="k">发现 / 读取</div><div class="v">已有</div><div class="n">工作区、会话、历史、上下文可跨工作区读取</div></div>
+        <div class="kpi warn"><div class="k">发送 / 创建 / 归档</div><div class="v">部分</div><div class="n">本机 bot 可跨区做；但走外部调用者语义，无血缘</div></div>
+        <div class="kpi bad"><div class="k">项目 → 根会话路由</div><div class="v">缺 · P0</div><div class="n">无 root_session 绑定与可执行路由守卫</div></div>
+        <div class="kpi bad"><div class="k">异步任务回执</div><div class="v">缺 · P0</div><div class="n">完成状态只在调用返回里，无持久任务账本</div></div>
+      </div>
+
+      <figure class="figure">
+        <svg viewBox="0 0 920 310" role="img" aria-label="Proma bot 跨会话工具链路与缺口示意">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"></path>
+            </marker>
+          </defs>
+          <rect class="dbox-accent" x="20" y="92" width="185" height="72" rx="12"></rect>
+          <text class="dtxt" x="112" y="122" text-anchor="middle">Bot main</text>
+          <text class="dsub" x="112" y="143" text-anchor="middle">purpose = main</text>
+
+          <rect class="dbox" x="285" y="78" width="250" height="100" rx="12"></rect>
+          <text class="dtxt" x="410" y="108" text-anchor="middle">mcp__session__*</text>
+          <text class="dsub" x="410" y="128" text-anchor="middle">本机：本地补丁 · 白名单 + 预算</text>
+          <text class="dsub" x="410" y="146" text-anchor="middle">上游：Pi 工具 · 归属校验</text>
+          <text class="dsub" x="410" y="164" text-anchor="middle">list / read / send / create / archive</text>
+
+          <rect class="dbox" x="630" y="28" width="270" height="86" rx="12"></rect>
+          <text class="dtxt" x="765" y="56" text-anchor="middle">Workspace A</text>
+          <text class="dsub" x="765" y="76" text-anchor="middle">已有根会话？</text>
+          <text class="dsub" x="765" y="94" text-anchor="middle">会话 · 父子链 · 任务</text>
+
+          <rect class="dbox" x="630" y="160" width="270" height="86" rx="12"></rect>
+          <text class="dtxt" x="765" y="188" text-anchor="middle">Workspace B</text>
+          <text class="dsub" x="765" y="208" text-anchor="middle">会话 · 历史 · 上下文</text>
+          <text class="dsub" x="765" y="226" text-anchor="middle">同样没有 root_session 绑定</text>
+
+          <line class="dline" x1="205" y1="128" x2="281" y2="128" marker-end="url(#arrow)"></line>
+          <line class="dline" x1="535" y1="112" x2="626" y2="72" marker-end="url(#arrow)"></line>
+          <line class="dline" x1="535" y1="146" x2="626" y2="198" marker-end="url(#arrow)"></line>
+          <text class="dlabel" x="556" y="62" text-anchor="middle">send / create / archive</text>
+          <text class="dlabel" x="556" y="236" text-anchor="middle">list_sessions / list_messages</text>
+
+          <rect class="dbox-warn" x="20" y="238" width="500" height="52" rx="10"></rect>
+          <text class="dtxt" x="36" y="260" style="font-size:12.8px">缺口：没有项目→根会话；bot 无调用者身份；异步无任务账本</text>
+          <text class="dsub" x="36" y="278">权限上能做，归属与回执上不可追踪。</text>
+        </svg>
+        <figcaption>图 1 · 现状链路：工具能打通“到别的会话”，但缺少项目归属、调用者身份和任务级回执。实线表示当前调用；虚线框表示缺口。</figcaption>
+      </figure>
+
+      <div class="callout warn"><b>先分清两个实现：</b>本机 0.25.62 的 bot main 靠同目录 <code>proma-dev-patches.cjs</code> 获得会话工具；开源 upstream HEAD（0.19.59）另有 <code>agent-session-command-tools.ts</code>。两者工具类似，归属、跨工作区锁、<code>notify</code> 却不一样；不能混着引用。</div>
+      <span class="ev">主要证据：<code>main.cjs</code> · <code>__proma_getPiSessionTools__</code>；<code>proma-dev-patches.cjs</code> · <code>assertOwnership</code>；<code>agent-session-command-tools.ts</code> · <code>sendMessagePayload</code>。</span>
+    </div>
+  </section>
+
+  <section id="versions">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">02</span><h2>版本与证据口径</h2></div>
+      <p class="lead">先回答“看的是哪一份代码”。本机版本比开源仓 HEAD 新，而且装了本地补丁；它们不是同一条构建线。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对象</th><th>版本 / 位置</th><th>本次用它证明什么</th></tr></thead>
+          <tbody>
+            <tr><td>本机安装包</td><td><code>D:\Proma-release\resources\app\package.json</code>：<code>@proma/electron</code> <b>0.25.62</b>；四个 <code>Proma-*.exe</code> 文件版本同为 0.25.62</td><td>本机实际分发能力</td></tr>
+            <tr><td>本机主进程</td><td><code>resources/app/dist/main.cjs</code>；末尾加载 <code>proma-dev-patches.cjs</code>，bot 工具注入调用 <code>global.__proma_getPiSessionTools__</code></td><td>只有 <code>purpose="main"</code> 的 bot 会话拿到会话工具</td></tr>
+            <tr><td>本机本地补丁</td><td><code>resources/app/dist/proma-dev-patches.cjs</code>；文件头自称 “Proma Dev Patches — Agent Session Management MCP Tools”</td><td><code>mcp__session__*</code> / <code>mcp__remote-session__*</code>、归属 R1–R7、白名单、预算、审计</td></tr>
+            <tr><td>开源 upstream</td><td><code>D:\Codes\Proma-upstream</code>，HEAD <code>be37fc23</code>（2026-12-16），<code>apps/electron</code> <b>0.19.59</b>；该提交新增 <code>agent-session-command-tools.ts</code></td><td>开源 HEAD 的会话指挥工具设计</td></tr>
+            <tr><td>Proma-Easy fork</td><td><code>D:\Codes\Proma-Easy-src</code> HEAD <code>1f88d166</code>（2026-12-10），<code>apps/electron</code> 0.17.142</td><td>没有 <code>agent-session-command-tools.ts</code>；不作为最新实现</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid2" style="margin-top:12px">
+        <div class="mini">
+          <h3><span class="tag partial">本机</span>0.25.62 + 本地补丁</h3>
+          <ul>
+            <li>bot main 拿到 20 个本机/远端 session 工具（白名单筛选）；<b>不可 fork</b>，没有 <code>get_my_session_id</code>。</li>
+            <li>为 bot 注入时<b>故意不传 <code>ctx.sessionId</code></b>，走 <code>assertOwnership</code> 的 R6“外部调用者”分支。</li>
+            <li>R6 允许 <code>send</code>；bot 另按 W2 允许 <code>archive</code>；<code>create_session</code> 的 agent 工作区锁因无 source id 被跳过。</li>
+            <li>有 <code>notify</code> 参数，但要求带 <code>sourceSessionId</code>；bot main 用不了。</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h3><span class="tag p2">上游</span>HEAD be37fc23 · 0.19.59</h3>
+          <ul>
+            <li><code>agent-session-command-tools.ts</code> 提供 11 个 <code>mcp__session__*</code> 工具；在 Pi runtime 中挂载。</li>
+            <li>只有 <code>triggeredBy !== 'delegation'</code> 才注入，防止委派子会话递归扩张。</li>
+            <li>写操作按 <code>ctx.sessionId</code> 做 ownership：自己 / 祖先 / 后代 / 同父兄弟仅 send。</li>
+            <li><code>create_session</code> 只校验 workspace 存在，并写入 <code>parentSessionId</code>、<code>delegationDepth</code>；没有跨工作区锁。</li>
+            <li>没有 <code>notify</code>，没有 <code>remote_*</code>。</li>
+          </ul>
+        </div>
+      </div>
+      <span class="ev">证据口径：压缩包不能按稳定行号引用，本页统一写“文件 · 符号”；<code>main.cjs</code> 为打包产物，升级后符号可能变化。</span>
+    </div>
+  </section>
+
+  <section id="existing">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">03</span><h2>现有能力：bot 自身与会话工具</h2></div>
+      <p class="lead">Proma 这块并不空白：bot 内部的任务/子 agent/监督机制已经是完整的；另一层是直接操作 <code>agentSession</code> 的 session 工具。</p>
+
+      <h3 class="subhead">A. bot 自身（本机 0.25.62）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>能力</th><th>一条经核实事实</th><th>代码证据（文件 · 符号）</th></tr></thead>
+          <tbody>
+            <tr><td>触发 / 回合</td><td>用户聊天入口为 <code>startChat / runBotChat</code>；<code>registerBotIpc</code> 装配 bot store、任务、通知、routine 与 mainBotService；main service 用 <code>createTurnQueue</code> 串行回合</td><td><code>main.cjs</code> · <code>startChat</code> / <code>runBotChat</code> / <code>registerBotIpc</code> / <code>createMainBotService</code> / <code>createTurnQueue</code></td></tr>
+            <tr><td>角色</td><td>存在 <code>main</code>、<code>organizer</code>、<code>subagent</code>、<code>supervisor</code> 四种 purpose；session 工具仅注入 <code>purpose="main"</code></td><td><code>main.cjs</code> · <code>purpose</code> 取值与 <code>__proma_getPiSessionTools__</code> 注入处</td></tr>
+            <tr><td>任务与派工</td><td><code>TASK_STATUSES</code> 含 queued/running/waiting/done/failed/stopped/interrupted；任务/角色工具含 <code>start_task / send_to_task / spawn_subagent / finish_task</code>；任务模型有 <code>acceptance</code></td><td><code>main.cjs</code> · <code>TASK_STATUSES</code> / <code>TASK_TOOLS</code> / <code>spawn_subagent</code> / <code>finish_task</code> / <code>acceptance</code></td></tr>
+            <tr><td>监督与回执</td><td>有 <code>organizerSystemPrompt</code>、<code>supervisorWake</code>；<code>taskReportMarker</code> 为报告写幂等标记，<code>deliverReport</code> 负责投递</td><td><code>main.cjs</code> · <code>organizerSystemPrompt</code> / <code>supervisorWake</code> / <code>taskReportMarker</code> / <code>deliverReport</code></td></tr>
+            <tr><td>定时 / 自动化</td><td>有 <code>registerRoutineIpc</code> 与 <code>RoutineEngine</code>；例行计划生成任务并回流 bot</td><td><code>main.cjs</code> · <code>registerRoutineIpc</code> / <code>RoutineEngine</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="subhead">B. 跨工作区 / 跨会话工具</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>能力</th><th>本机安装版（bot main）</th><th>开源 upstream HEAD</th><th>证据</th></tr></thead>
+          <tbody>
+            <tr><td>列工作区 / 列会话 / 读历史 / 读上下文</td><td>可用；<code>list_sessions</code> 省略 <code>workspace_id</code> 列全部工作区；读类不做归属校验</td><td>同名读类工具；也可跨工作区，读类不调用 ownership</td><td><code>proma-dev-patches.cjs</code> · <code>buildSessionTable</code> / <code>list_sessions</code> / <code>list_messages</code> / <code>get_session_context</code>；<code>agent-session-command-tools.ts</code> · <code>listSessionsPayload</code> / <code>listMessagesPayload</code></td></tr>
+            <tr><td><code>send_message</code></td><td>bot main 可用；默认 <code>wait=true</code>，结束后取最后一条 assistant 文本作 <code>reply</code>；目标忙返回 <code>status:"busy"</code>；<code>notify</code> 因缺少 source id 不可用</td><td>默认 <code>wait=true</code> 返回 <code>completed + reply</code>；<code>wait=false</code> 立即返回 <code>started</code>；没有 <code>notify</code>；目标需在 ownership 范围</td><td><code>proma-dev-patches.cjs</code> · <code>send_message</code> / <code>assertOwnership</code>；<code>agent-session-command-tools.ts</code> · <code>sendMessagePayload</code> / <code>evaluateSessionOwnership</code></td></tr>
+            <tr><td><code>create_session</code></td><td>普通 agent 调用者被锁在自己的 workspace（跨区报 <code>E_WORKSPACE_FORBIDDEN</code>）；<b>bot main 无 source id，跳过锁</b>，可指定其它合法 workspace；新会话不写父会话，写 <code>triggeredBy:"user"</code></td><td>只校验 workspace 存在，没有“必须留在调用者 workspace”的锁；新会话写 <code>parentSessionId=ctx.sessionId</code> 与 <code>delegationDepth</code></td><td><code>proma-dev-patches.cjs</code> · <code>create_session</code>；<code>agent-session-command-tools.ts</code> · <code>createSessionPayload</code></td></tr>
+            <tr><td><code>archive_session</code></td><td>bot caller 可归档/取消归档（<code>W2-bot-archive</code>，审计）；归档只改元数据</td><td>需要 ownership；归档只改元数据</td><td><code>proma-dev-patches.cjs</code> · <code>assertOwnership</code> / <code>archive_session</code>；<code>agent-session-command-tools.ts</code> · <code>archiveSessionPayload</code></td></tr>
+            <tr><td><code>fork_session</code></td><td>bot 不可见（白名单排除）；普通 agent 需要 ownership，跨 workspace 被拦</td><td>可用，但需要 ownership，且会写血缘</td><td><code>proma-dev-patches.cjs</code> · <code>BOT_SESSION_TOOLS_ALLOW</code> / <code>fork_session</code>；<code>agent-session-command-tools.ts</code> · <code>forkSessionPayload</code></td></tr>
+            <tr><td>其他 Proma 实例</td><td><code>discover_instances</code> 扫描本机 19876–19895 端口实例；<code>remote_*</code> 工具可列表、读取、建、发、归档</td><td>本次未在 upstream HEAD 找到对应工具</td><td><code>proma-dev-patches.cjs</code> · <code>discover_instances</code> / <code>buildRemoteSessionTable</code>；<code>agent-session-command-tools.ts</code> 工具表</td></tr>
+            <tr><td>注入范围</td><td>仅 <code>purpose="main"</code> 且未设 <code>PROMA_BOT_SESSION_TOOLS=0</code>；工具调用没有 <code>ctx.sessionId</code></td><td>Pi runtime；<code>triggeredBy !== 'delegation'</code> 才注入；普通会话以 <code>ctx.sessionId</code> 做归属校验</td><td><code>main.cjs</code> · <code>__proma_getPiSessionTools__</code>；<code>pi-builtin-tools.ts</code> · <code>buildPiSessionCommandTools</code> 调用处</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout ok"><b>本机补丁还加了运行约束：</b>bot 的 <code>create/send/archive</code> 有分时预算，操作写入 <code>bot-session-tools.jsonl</code>（仅元数据、best-effort）；系统提示词明确“只给用户点名的会话发消息”“IM/例行回合不要主动用”。这些是白名单 + 预算 + 提示词边界，不是项目级路由。</div>
+      <span class="ev">证据：<code>proma-dev-patches.cjs</code> · <code>BOT_SESSION_TOOLS_ALLOW</code> / <code>BOT_SESSION_BUDGET_KIND</code> / <code>checkBotSessionBudget</code> / <code>botSessionAuditWrite</code> / <code>__proma_botSessionGuidance__</code>。</span>
+    </div>
+  </section>
+
+  <section id="gaps">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">04</span><h2>跨工作区调度差距表</h2></div>
+      <p class="lead">判定只针对“bot 管理其它工作区/会话”。<b>P0</b>：不解决就不能可信地跨区调度；<b>P1</b>：日常工作流需要；<b>P2</b>：质量与治理。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参谋长式能力</th><th>Proma 当前（代码事实）</th><th>判定</th><th>优先级</th></tr></thead>
+          <tbody>
+            <tr><td>项目册 + 根会话绑定 + 路由守卫</td><td>有 workspace 与 <code>session.workspaceId</code>；没有 workspace → 根会话的权威绑定，也没有“项目工作必须派给根会话”的可执行守卫。建哪个会话、发给谁由调用方或模型决定</td><td><span class="tag partial">部分</span></td><td><span class="tag p0">P0</span></td></tr>
+            <tr><td>列会话 / 读历史 / 读上下文</td><td><code>list_workspaces</code>、<code>list_sessions</code>（可跨工作区）、<code>get_session_info</code>、<code>get_session_context</code>、<code>list_messages</code>；读类没有归属限制</td><td><span class="tag ok">已有</span></td><td>—</td></tr>
+            <tr><td>向已有会话发消息</td><td><code>send_message</code> 有同步 <code>wait + reply</code>；目标忙返回 busy；上游有 ownership，本机 bot main 走 R6 external send；没有持久任务对象</td><td><span class="tag partial">部分</span></td><td><span class="tag p1">P1</span></td></tr>
+            <tr><td>跨工作区新建 / 归档</td><td>本机 bot main <b>能做</b>：跳过 workspace 锁，W2 允许 archive；但创建不写父会话，归档只是元数据。普通 agent 被锁在原 workspace</td><td><span class="tag partial">部分</span></td><td><span class="tag p1">P1</span></td></tr>
+            <tr><td>bot 调用身份 / 授权 / 归属</td><td>注入时故意不传 <code>ctx.sessionId</code>，走 R6 外部降级；<code>send</code> 可到任意目标，<code>create</code> 不留血缘，<code>notify</code> 不可用。白名单/预算/审计存在，但无法按来源会话归因</td><td><span class="tag partial">部分</span></td><td><span class="tag p0">P0</span></td></tr>
+            <tr><td>异步回执 / 任务状态机</td><td><code>wait=true</code> 只是调用返回里的 <code>reply</code>；<code>wait=false</code> 立即返回 <code>started</code>，之后的错误/结果不自动回来；<code>notify</code> 只对带 <code>sourceSessionId</code> 的非外部调用有效。没有 <code>task_id</code>、状态查询、幂等、重试、超时、完成唤醒</td><td><span class="tag partial">部分</span></td><td><span class="tag p0">P0</span></td></tr>
+            <tr><td>派活 / 子会话 / 后台任务</td><td>bot 内部已有 Organizer/Subagent/Supervisor、任务状态与 outbox；但 session 工具是另一条直接 <code>runAgentHeadless</code> 通路，静态看不到跨会话调用纳入 bot 任务账本；上游 delegation 子会话不注入 session 工具</td><td><span class="tag partial">部分</span></td><td><span class="tag p1">P1</span></td></tr>
+            <tr><td>独立验收 / 红队</td><td>任务有 <code>acceptance</code> 字段，Organizer 负责 finish；Supervisor 是执行者卡住时的监督/唤醒角色。未见独立验收角色或“缺证据不能完成”的硬门槛</td><td><span class="tag partial">部分</span></td><td><span class="tag p2">P2</span></td></tr>
+            <tr><td>上下文水位 / 交棒</td><td><code>get_session_context</code> 能读 usage 与 usage_pct；运行时存在 <code>autoCompaction</code>；未见 50/65% 分级注入、跨会话交棒协议或按目标上下文余量限制派工</td><td><span class="tag partial">部分</span></td><td><span class="tag p2">P2</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warn"><b>正确理解“部分”：</b>跨工作区<strong>做得到</strong>，不等于跨工作区<strong>可治理</strong>。本机 bot 的跨区能力建立在“外部调用者”降级上；上游的归属校验更严，却没有 <code>notify</code> 和 <code>remote_*</code>。两版各有缺口，不能简单说谁“已经支持”。</div>
+    </div>
+  </section>
+
+  <section id="key-gaps">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">05</span><h2>关键缺口：四个断点</h2></div>
+      <p class="lead">表里是清单，这里只展开真正卡住跨工作区调度的四处。每条都可以回到代码符号核对。</p>
+
+      <details class="tl" open>
+        <summary><span class="tag p0">P0</span>① 身份与归属：权限上像管理员，归属上像路人<span class="chev">▸</span></summary>
+        <div class="body">
+          <ul>
+            <li><code>main.cjs</code> 的注入调用是 <code>__proma_getPiSessionTools__(sdk, { assertActive, budgetKey })</code>，没有 <code>sessionId</code>。补丁注释写明“调用方身份故意留空（ctx.sessionId 不传）→ assertOwnership 走 R6 外部降级”。</li>
+            <li>结果是：R6 允许 <code>send</code>；bot caller 走 <code>W2-bot-archive</code> 允许 <code>archive</code>；<code>create_session</code> 的“普通 agent 必须留在自己 workspace”的锁被 <code>if (sourceSessionId)</code> 跳过；新会话写 <code>triggeredBy:"user"</code>、不写 <code>parentSessionId</code>。</li>
+            <li>这不是单纯的漏洞：外部语义是有意设计，且外面有白名单、预算、审计和 prompt 约束。问题在于<b>能力范围与归属不对称</b>：能跨区操作，却回答不了“这个会话是谁、为哪个任务建的”，也无法从父子链继续授权或追责。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="tl">
+        <summary><span class="tag p0">P0</span>② 回执：同步返回值不等于可恢复的任务<span class="chev">▸</span></summary>
+        <div class="body">
+          <ul>
+            <li>上游 <code>sendMessagePayload</code>：<code>wait=false</code> 立刻返回 <code>started</code>，异步错误只走 <code>onError</code>，之后没有通知；<code>wait=true</code> 阻塞到结束，返回 <code>completed + reply</code> 或 <code>error</code>。</li>
+            <li>本机 <code>send_message</code>：默认 <code>wait=true</code>，结束时取最后一条 assistant 文本；目标忙直接返回 <code>status:"busy"</code>；只有带 <code>sourceSessionId</code> 且显式 <code>notify:true</code> 才在完成/出错时 <code>runAgentHeadless</code> 给 source 发系统通知——bot main 没有 source id，不满足条件。</li>
+            <li>bot 自己明明已有 <code>TASK_STATUSES</code>、<code>taskReportMarker</code>、<code>deliverReport</code>、outbox；但跨会话 <code>send_message</code> 返回的是 <code>status/reply</code>，不是任务对象。bot 重启、窗口关闭或异步失败后，调度方没有可查询、可恢复、可重试的账本。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="tl">
+        <summary><span class="tag p0">P0</span>③ 路由：有 workspace，没有“项目归哪个根会话”<span class="chev">▸</span></summary>
+        <div class="body">
+          <ul>
+            <li>Proma 已有 workspace 与 <code>session.workspaceId</code>；<code>list_workspaces/list_sessions</code> 足以让 bot 发现跨区会话。</li>
+            <li>但代码里没有 <code>root_session_id</code> 一类的权威绑定，也没有在 <code>create_session</code> / <code>send_message</code> 前先校验“这是哪个项目、该找哪个根会话”的路由守卫。</li>
+            <li>本机 prompt 指引说“先找现成会话；只给用户点名的会话发消息；IM/例行回合不要主动用”——这是<b>提示词边界</b>，不是可执行路由策略。模型可以绕开它，重启后也不会形成项目治理。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="tl">
+        <summary><span class="tag p2">P2</span>④ 收尾：Supervisor 不是独立验收，上下文只有读数<span class="chev">▸</span></summary>
+        <div class="body">
+          <ul>
+            <li>Organizer 任务模型有 <code>acceptance</code> 与 <code>finish_task</code>；Supervisor 的 prompt 与工具定位是执行者卡住时的监督/唤醒，不是独立验收人。</li>
+            <li><code>get_session_context</code> 可以给出 usage_pct，运行时存在 <code>autoCompaction</code>；但未见按水位主动提醒交棒，也未见跨会话派工时按目标上下文余量决策。</li>
+            <li>对跨工作区调度来说，这两项可以把“能派出去”升级为“能可靠收口”；优先级低于 P0，但不是可忽略项。</li>
+          </ul>
+        </div>
+      </details>
+      <span class="ev">证据：<code>agent-session-command-tools.ts</code> · <code>sendMessagePayload</code>/<code>send_message</code> 工具定义；<code>proma-dev-patches.cjs</code> · <code>send_message</code>/<code>assertOwnership</code>/<code>__proma_botSessionGuidance__</code>；<code>main.cjs</code> · <code>TASK_STATUSES</code>/<code>taskReportMarker</code>/<code>acceptance</code>。</span>
+    </div>
+  </section>
+
+  <section id="recommend">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">06</span><h2>最小落地建议：4 条</h2></div>
+      <p class="lead">只给最小改动：能复用 Proma 已有 task / outbox 的，不新建队列；能用一个字段表达的，不引入新服务。顺序按 P0 → P2。</p>
+      <div class="recs">
+        <div class="rec">
+          <h3><span class="tag p0">P0</span>1 · workspace 加“根会话”，路由变可执行</h3>
+          <p><b>数据：</b>workspace 元数据（或绑定表）加 <code>root_session_id</code>、<code>root_session_epoch</code>（根会话变更递增）；不改 <code>agentSession</code> 主结构。</p>
+          <p><b>接口：</b><code>list_workspaces</code> 返回 <code>root_session_id</code>；新增 <code>resolve_workspace_route(workspace_id)</code>。bot 派发入口先解析项目，再调 <code>create_session</code> / <code>send_message</code>。</p>
+          <p><b>行为：</b>目标属于已登记 workspace 且调用者不是根会话时，派给 <code>root_session_id</code>，或返回 <code>E_ROUTE</code> + 根会话 id；禁止模型每次自行挑会话。</p>
+          <p><b>借鉴：</b><code>projects.json</code> 的 <code>root_sessions / active_root_session_id</code>，以及 <code>lib/tools/dispatch.js</code> 的 <code>assertChiefProjectRoute</code>。</p>
+        </div>
+        <div class="rec">
+          <h3><span class="tag p0">P0</span>2 · bot 成为有名字、可授权的调用主体</h3>
+          <p><b>数据：</b>定义 <code>principal = { kind:"bot", owner_id, bot_id, session_id? }</code>；bot 创建的会话写 <code>origin</code>（bot/owner/task）和/或 <code>parentSessionId</code>，不要一律写 <code>triggeredBy:"user"</code>。</p>
+          <p><b>接口：</b>给 <code>__proma_getPiSessionTools__</code> 传 principal；<code>assertOwnership</code> 增加 bot 分支，不再复用 R6 external。读可开放；send 限根会话/已授权工作区；create/archive 需显式权限或用户确认。</p>
+          <p><b>行为：</b>保留预算与审计，但每条记录带 principal、目标 workspace、task_id；高影响操作先 dry-run/确认，不允许“匿名但万能”。</p>
+          <p><b>借鉴：</b>来源标记 + 审计 + 同目标 60 秒 3 条限速 + <code>dry_run</code>/<code>session_send_confirm</code>。</p>
+        </div>
+        <div class="rec">
+          <h3><span class="tag p0">P0</span>3 · 跨会话异步派活做成任务，而非一次工具返回</h3>
+          <p><b>数据：</b>在现有 bot 任务账本里加（或建轻量 <code>session_runs</code>）：<code>task_id</code>、<code>origin_session_id</code>、<code>target_session_id</code>、<code>target_workspace_id</code>、<code>idempotency_key</code>、<code>status</code>、<code>attempts</code>、<code>deadline</code>、<code>result_ref</code>；复用 <code>TASK_STATUSES</code> 语义。</p>
+          <p><b>接口：</b>保留 <code>send_message</code> 做低延迟同步；另加 <code>dispatch_session_task</code>（或 send 的 task 模式），立即返回 <code>task_id</code>，提供 <code>get_task</code>；完成/失败/超时各产生一条回执事件。</p>
+          <p><b>行为：</b>目标消息写幂等 marker；忙时排队或返回 <code>E_BUSY</code> + 重试时间；支持超时取消/重派；终态只回执一次，bot 重启能从账本恢复。</p>
+          <p><b>借鉴：</b>回合结束自动回执（压缩一行、去重、显式回报清除、失败下回合重试）；<code>taskReportMarker</code> 式幂等 marker。</p>
+        </div>
+        <div class="rec">
+          <h3><span class="tag p2">P2</span>4 · 补上验收与上下文刹车</h3>
+          <p><b>数据：</b>任务/回执带 <code>acceptance</code>、<code>result_ref</code>（工件路径、命令输出或测试结果）；跨会话任务的上下文读数来自 <code>get_session_context</code>。</p>
+          <p><b>接口：</b><code>finish_task</code>/回执完成前检查证据字段，没有则拒绝完成；可选 verifier 角色或独立复核工具，至少对跨工作区任务强制一次独立检查。</p>
+          <p><b>行为：</b>usage_pct 达阈值时注入提醒（如 50% 提醒、65% 强制交棒）；超预算停止新派工，先汇总/交棒。Supervisor 仍管卡住恢复，不替代验收。</p>
+          <p><b>借鉴：</b>六件套任务书、独立红队复审与基准证据；<code>tokenMeter</code> 50/65% 自动护栏与 <code>session_handoff</code>。</p>
+        </div>
+      </div>
+      <div class="callout ok"><b>如果只先做两件事：</b>建议 1（项目 → 根会话绑定 + 路由守卫）+ 建议 3（异步发送任务化 + 可恢复回执）。前者决定“该找谁”，后者决定“做完怎么回来”；没有这两件事，跨区工具越强，越难追踪。</div>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">07</span><h2>证据索引与边界</h2></div>
+      <p class="lead">只列本次实际读过的文件与关键符号；不含凭据、个人资料、真实会话内容或内部渠道/额度细节。</p>
+      <div class="src">
+        <div class="item"><b>本机安装清单</b><code>D:\Proma-release\resources\app\package.json</code>：<code>@proma/electron</code> 0.25.62</div>
+        <div class="item"><b>本机 bot 主进程</b><code>main.cjs</code>：<code>startChat</code>、<code>runBotChat</code>、<code>registerBotIpc</code>、<code>createMainBotService</code>、<code>createTurnQueue</code>、<code>createTaskStore</code>、<code>createTaskRuntime</code>、<code>TASK_STATUSES</code>、<code>TASK_TOOLS</code>、<code>organizerSystemPrompt</code>、<code>supervisorWake</code>、<code>taskReportMarker</code>、<code>deliverReport</code>、<code>registerRoutineIpc</code>、<code>RoutineEngine</code>、<code>__proma_getPiSessionTools__</code></div>
+        <div class="item"><b>本机本地补丁</b><code>proma-dev-patches.cjs</code>：<code>buildSessionTable</code>、<code>createToolHandlers</code>、<code>assertOwnership</code>（R1–R7 / R6 external / W2 bot archive）、<code>create_session</code>、<code>fork_session</code>、<code>send_message</code>、<code>archive_session</code>、<code>buildRemoteSessionTable</code>、<code>BOT_SESSION_TOOLS_ALLOW</code>、<code>BOT_SESSION_BUDGET_KIND</code>、<code>checkBotSessionBudget</code>、<code>botSessionAuditWrite</code>、<code>__proma_getPiSessionTools__</code>、<code>__proma_botSessionGuidance__</code></div>
+        <div class="item"><b>开源 upstream 会话工具</b><code>agent-session-command-tools.ts</code>：<code>evaluateSessionOwnership</code>、<code>listSessionsPayload</code>、<code>createSessionPayload</code>、<code>forkSessionPayload</code>、<code>sendMessagePayload</code>、<code>archiveSessionPayload</code>、<code>buildPiSessionCommandTools</code>（commit <code>be37fc23</code>，<code>apps/electron</code> 0.19.59）</div>
+        <div class="item"><b>开源 upstream 注入处</b><code>pi-builtin-tools.ts</code>：<code>buildPiSessionCommandTools</code> 调用块；条件是 <code>ctx.triggeredBy !== 'delegation'</code></div>
+        <div class="item"><b>对照 fork</b><code>Proma-Easy-src</code> HEAD <code>1f88d166</code>（0.17.142）：没有 <code>agent-session-command-tools.ts</code>，因此不作为最新证据</div>
+      </div>
+
+      <div class="callout warn"><b>边界与未验证项</b><br>
+        本次是<b>静态代码核对</b>：没有启动 Proma、没有调用真实会话，也没有验证运行时 UI 或权限弹窗。 “未见 / 没有”只针对上述已读文件，不等同于整个仓库绝对不存在。 本机补丁不在开源 upstream 0.19.59 中，升级或重新打包后行为可能变化；引用时请以“安装版本 + 补丁文件”或“upstream commit”分开标注。</div>
+      <span class="ev">事实截至 2026-12-29 · 页内所有路径/符号均来自本次只读核对 · 参考实现仅用于解释调度概念，不代表 Proma 已采用。</span>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><b>Proma bot 跨工作区调度 · 已有、缺口与最小建议</b> · 事实截至 2026-12-29</p>
+    <p>单文件、自包含、离线可开；不含凭据、个人资料或真实会话内容。升级 Proma 后请重新对照 package.json 中的版本与补丁内容。</p>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  var root = document.documentElement;
+  var THEME_KEY = 'html-explainer-theme';
+  var MODES = ['auto', 'light', 'dark'];
+  var LABEL = { auto: '🌗 自动', light: '☀️ 浅色', dark: '🌙 深色' };
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function readTheme() {
+    try {
+      var v = localStorage.getItem(THEME_KEY);
+      return MODES.indexOf(v) >= 0 ? v : 'auto';
+    } catch (e) { return 'auto'; }
+  }
+  function writeTheme(v) {
+    try { localStorage.setItem(THEME_KEY, v); } catch (e) { /* 忽略 */ }
+  }
+  function applyTheme(mode) {
+    if (mode === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', mode);
+    var btn = document.getElementById('theme-toggle');
+    if (btn) {
+      btn.textContent = LABEL[mode];
+      btn.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false');
+      btn.setAttribute('title', '当前：' + mode + '（点按切换 自动 → 浅色 → 深色）');
+    }
+  }
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1900);
+  }
+  function showPathFallback(p) {
+    var host = document.querySelector('.topbar .inner');
+    if (!host) return;
+    var el = document.getElementById('path-fallback');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'path-fallback';
+      el.className = 'path-fallback';
+      el.innerHTML = '<span>本页路径：</span><code></code>';
+      host.appendChild(el);
+    }
+    el.querySelector('code').textContent = p;
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(el.querySelector('code'));
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* 不影响可读性 */ }
+  }
+  function pagePath() {
+    var declared = document.body.getAttribute('data-page-path') || '';
+    if (location.protocol === 'file:') {
+      try {
+        var p = decodeURIComponent(location.pathname);
+        if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+        p = p.replace(/\//g, '\\');
+        if (p) return p;
+      } catch (e) { /* 回退声明值 */ }
+    }
+    return declared;
+  }
+  function fallbackCopy(text, done) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      done(ok);
+    } catch (e) { done(false); }
+  }
+  function copyText(text, done) {
+    if (!text) { done(false); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+      return;
+    }
+    fallbackCopy(text, done);
+  }
+  var current = readTheme();
+  applyTheme(current);
+  var themeBtn = document.getElementById('theme-toggle');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      current = MODES[(MODES.indexOf(current) + 1) % MODES.length];
+      applyTheme(current);
+      writeTheme(current);
+      toast('色调：' + { auto: '跟随系统', light: '浅色', dark: '深色' }[current]);
+    });
+  }
+  var copyBtn = document.getElementById('copy-path');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      var p = pagePath();
+      copyText(p, function (ok) {
+        if (ok) toast('已复制：' + p);
+        else { showPathFallback(p); toast('复制失败（浏览器权限限制），路径已显示，可手动选中复制'); }
+      });
+    });
+  }
+  var expandBtn = document.getElementById('expand-btn');
+  var allOpen = false;
+  if (expandBtn) {
+    expandBtn.addEventListener('click', function () {
+      allOpen = !allOpen;
+      var items = document.querySelectorAll('details');
+      for (var i = 0; i < items.length; i++) items[i].open = allOpen;
+      expandBtn.textContent = allOpen ? '收起全部' : '展开全部';
+    });
+  }
+  var printBtn = document.getElementById('print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', function () {
+      var items = document.querySelectorAll('details');
+      for (var i = 0; i < items.length; i++) items[i].open = true;
+      window.print();
+    });
+  }
+})();
+</script>
+</body>
+</html>

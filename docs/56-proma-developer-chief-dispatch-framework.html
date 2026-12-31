@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>参谋长式调度管理 · 能力框架与建议 · 2026-12-29</title>
+<script>
+(function () {
+  var root = document.documentElement;
+  root.className += ' js';
+  try {
+    var m = localStorage.getItem('html-explainer-theme');
+    if (m === 'light' || m === 'dark') root.setAttribute('data-theme', m);
+  } catch (e) { /* 无存储权限 */ }
+})();
+</script>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --ink:#17212f; --ink2:#33414f; --muted:#67737f;
+    --line:#e1e7ee; --line2:#cfd8e3; --brand:#2f6fed; --soft:#eaf1ff;
+    --ok:#177a4c; --ok-soft:#e7f6ee; --ok-line:#b7e0c9;
+    --warn:#9a5b00; --warn-soft:#fff4e2; --warn-line:#f0d9ad;
+    --bad:#b42318; --bad-soft:#fdeceb; --bad-line:#f3c9c4;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 26px rgba(16,24,40,.06);
+    --radius:16px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0e1520; --card:#151f2c; --ink:#e8eef7; --ink2:#c3d0e0; --muted:#9bacbf;
+    --line:#243141; --line2:#314156; --brand:#6ea1ff; --soft:#1a2740;
+    --ok:#58d29a; --ok-soft:#122a20; --ok-line:#24503c;
+    --warn:#f0b45a; --warn-soft:#2a2010; --warn-line:#574221;
+    --bad:#ff8a80; --bad-soft:#2c1614; --bad-line:#5a2b27;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px rgba(0,0,0,.35);
+  }
+  @media (prefers-color-scheme: dark){
+    html:not([data-theme="light"]){
+      --bg:#0e1520; --card:#151f2c; --ink:#e8eef7; --ink2:#c3d0e0; --muted:#9bacbf;
+      --line:#243141; --line2:#314156; --brand:#6ea1ff; --soft:#1a2740;
+      --ok:#58d29a; --ok-soft:#122a20; --ok-line:#24503c;
+      --warn:#f0b45a; --warn-soft:#2a2010; --warn-line:#574221;
+      --bad:#ff8a80; --bad-soft:#2c1614; --bad-line:#5a2b27;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:64px}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.72;font-size:16px;
+    font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;
+    -webkit-font-smoothing:antialiased;transition:background .18s,color .18s}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+  h1,h2,h3,h4{margin:0;line-height:1.32}
+  h2{font-size:25px}h3{font-size:18px}h4{font-size:15px}
+  p{margin:.55em 0}
+  a{color:var(--brand);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.87em;background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 5px;word-break:break-all}
+  .muted{color:var(--muted)}
+  .small{font-size:13.4px}
+  .topbar{position:sticky;top:0;z-index:30;backdrop-filter:blur(8px);
+    background:color-mix(in srgb, var(--card) 90%, transparent);border-bottom:1px solid var(--line)}
+  .topbar .inner{max-width:1120px;margin:0 auto;padding:8px 22px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .topbar .brand{font-weight:700;font-size:14px;margin-right:auto;color:var(--ink2)}
+  .btn{font:inherit;font-size:13px;font-weight:600;cursor:pointer;border:1.5px solid var(--line2);
+    background:var(--card);color:var(--ink2);border-radius:999px;padding:5px 12px;transition:.15s}
+  .btn:hover{border-color:var(--brand);color:var(--brand)}
+  .btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .path-fallback{flex-basis:100%;font-size:12.4px;color:var(--muted);margin-top:2px}
+  .path-fallback code{user-select:all;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .jsoff{margin:14px auto 0;max-width:1120px;padding:0 22px}
+  .jsoff .box{border:1px solid var(--warn-line);background:var(--warn-soft);color:var(--warn);
+    border-radius:12px;padding:11px 14px;font-size:13.6px;line-height:1.6}
+  html.js .jsoff{display:none}
+  .hero{padding:34px 0 22px;background:linear-gradient(160deg,var(--card),var(--bg))}
+  .hero .kicker{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}
+  .hero h1{font-size:34px;margin-top:8px;letter-spacing:.3px}
+  .hero .sub{margin-top:10px;color:var(--ink2);max-width:900px;font-size:16.5px}
+  .hero .meta{margin-top:12px;font-size:12.8px;color:var(--muted)}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);
+    background:var(--card);font-size:12.5px;color:var(--ink2);font-weight:600}
+  .badge.ok{color:var(--ok);border-color:var(--ok-line);background:var(--ok-soft)}
+  .badge.warn{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
+  .badge.bad{color:var(--bad);border-color:var(--bad-line);background:var(--bad-soft)}
+  .toc{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+  .toc a{display:inline-block;padding:5px 11px;border-radius:999px;border:1px solid var(--line2);
+    background:var(--card);color:var(--ink2);font-size:12.4px}
+  .toc a:hover{border-color:var(--brand);color:var(--brand);text-decoration:none}
+  main{padding:18px 0 0}
+  section{scroll-margin-top:72px}
+  .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--card);
+    box-shadow:var(--shadow);padding:22px 24px;margin-top:18px}
+  .sec-head{display:flex;gap:12px;align-items:baseline;margin-bottom:10px}
+  .sec-no{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--line2);
+    border-radius:999px;padding:2px 8px}
+  .lead{font-size:16.2px;color:var(--ink2)}
+  .ev{display:block;margin-top:12px;font-size:12.8px;color:var(--muted)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .kpi .k{font-size:12px;color:var(--muted);font-weight:600}
+  .kpi .v{font-size:21px;font-weight:800;margin-top:2px}
+  .kpi .n{font-size:12px;color:var(--muted)}
+  .kpi.ok .v{color:var(--ok)}.kpi.warn .v{color:var(--warn)}.kpi.brand .v{color:var(--brand)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .mini{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+  .mini h3{font-size:15.5px;margin-bottom:4px}
+  .mini p{font-size:13.6px;color:var(--ink2);margin:.25em 0}
+  .callout{border-left:4px solid var(--brand);background:var(--soft);border-radius:10px;padding:11px 14px;margin:12px 0;color:var(--ink2)}
+  .callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .callout.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .capgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+  .cap{display:block;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--card);color:var(--ink)}
+  .cap:hover{border-color:var(--brand);text-decoration:none}
+  .cap .num{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-right:5px}
+  .cap b{font-size:14.6px}
+  .cap span{display:block;font-size:12.8px;color:var(--muted);margin-top:2px}
+  .figure{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px;margin-top:14px}
+  .figure figcaption{font-size:12.8px;color:var(--muted);padding:6px 6px 2px}
+  .figure svg{display:block;width:100%;height:auto}
+  .dbox{fill:var(--card);stroke:var(--line2);stroke-width:1.5}
+  .dbox-accent{fill:var(--soft);stroke:var(--brand);stroke-width:1.8}
+  .dbox-rail{fill:var(--bg);stroke:var(--line2);stroke-width:1.2}
+  .dtxt{fill:var(--ink);font-size:14px;font-weight:700}
+  .dsub{fill:var(--muted);font-size:11.5px}
+  .dline{stroke:var(--muted);stroke-width:1.5;fill:none}
+  .dlabel{fill:var(--muted);font-size:11px}
+  details{border:1px solid var(--line);border-radius:12px;background:var(--card);margin-top:10px;overflow:hidden}
+  details summary{cursor:pointer;padding:11px 15px;font-weight:600;font-size:14.8px;list-style:none;display:flex;gap:10px;align-items:baseline}
+  details summary::-webkit-details-marker{display:none}
+  details summary .chev{margin-left:auto;color:var(--muted);font-size:11px;transition:transform .18s}
+  details[open] summary .chev{transform:rotate(90deg)}
+  details .body{padding:2px 16px 14px;border-top:1px solid var(--line);font-size:14.2px;color:var(--ink2)}
+  details .body h4{margin-top:10px;color:var(--ink)}
+  details .body ul{margin:.35em 0;padding-left:1.25em}
+  details .body li{margin:.22em 0}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:5px}
+  .tag.root{background:var(--ok-soft);color:var(--ok);border:1px solid var(--ok-line)}
+  .tag.host{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line)}
+  .tag.note{background:var(--soft);color:var(--brand);border:1px solid var(--line2)}
+  table{width:100%;border-collapse:collapse;font-size:13.8px;margin-top:10px}
+  th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+  th{background:var(--bg);font-size:13px;color:var(--ink2)}
+  .pitlist{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .pit{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px 13px}
+  .pit h3{font-size:14.6px;margin-bottom:4px}
+  .pit p{font-size:13.2px;margin:.3em 0;color:var(--ink2)}
+  .pit .arrow{color:var(--muted)}
+  .recs{counter-reset:rec;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .rec{border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--bg);position:relative}
+  .rec h3{font-size:14.6px;margin-bottom:3px}
+  .rec h3::before{counter-increment:rec;content:counter(rec);display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;
+    border-radius:50%;background:var(--brand);color:#fff;font-size:11.5px;margin-right:6px}
+  .rec p{font-size:13.2px;color:var(--ink2);margin:.25em 0}
+  .source{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:13px;color:var(--ink2);margin-top:8px}
+  .source span{break-inside:avoid}
+  footer{border-top:1px solid var(--line);margin-top:36px;padding:22px 0 40px;background:var(--bg)}
+  footer p{font-size:13px;color:var(--muted);margin:.3em 0}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+    background:var(--ink);color:var(--bg);font-size:13.4px;padding:9px 16px;border-radius:999px;
+    transition:opacity .18s,transform .18s;z-index:50;max-width:80vw}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:1060px){ .kpis{grid-template-columns:repeat(2,1fr)} .capgrid,.grid2,.pitlist,.recs,.source{grid-template-columns:1fr} }
+  @media (max-width:720px){ .card{padding:18px 16px} .wrap{padding:0 14px} .hero h1{font-size:26px} .topbar .inner{padding:8px 14px} th,td{padding:7px} }
+  @media print{
+    .topbar,.jsoff,#toast{display:none!important}
+    body{background:#fff;color:#111}
+    .card,.figure,.mini,details,.pit,.rec{box-shadow:none;border-color:#ccc;break-inside:avoid}
+    html.js .jsoff{display:none}
+    a{color:#111;text-decoration:underline}
+  }
+</style>
+</head>
+<body data-page-path="D:\Codes\dsh-personal-core\docs\56-proma-developer-chief-dispatch-framework.html">
+
+<div class="topbar">
+  <div class="inner">
+    <span class="brand">参谋长式调度管理 · Proma 分享稿</span>
+    <button class="btn" id="theme-toggle" type="button" aria-pressed="false">🌗 自动</button>
+    <button class="btn" id="copy-path" type="button">复制本页路径</button>
+    <button class="btn" id="expand-btn" type="button">展开全部</button>
+    <button class="btn" id="print-btn" type="button">打印 / PDF</button>
+  </div>
+</div>
+
+<div class="jsoff">
+  <div class="box"><b>当前是静态预览：脚本未启用。</b>正文、图表与折叠项仍可读；主题切换、复制路径等交互不可用。在可交互浏览器中打开本文件即可启用。</div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">能力框架 · 对外分享 · 给 Proma 开发者</div>
+    <h1>参谋长式调度管理：一个人如何指挥多个 Agent 工作区</h1>
+    <p class="sub">一套可借鉴的“决策副官 + 项目工作区根会话 + 子会话”调度框架：参谋长负责判断、路由、验收；项目内实现归于项目根会话；每个任务有边界、有证据、有回执。</p>
+    <div class="badges">
+      <span class="badge ok">决策副官，不是执行器</span>
+      <span class="badge">用户唯一对外界面</span>
+      <span class="badge">项目根会话优先</span>
+      <span class="badge warn">边界与残留如实标注</span>
+    </div>
+    <div class="meta">事实截至 <b>2026-12-29</b> · 参考实现：DSH + personal-core <b>0.9.39-p7.20</b> · 单文件、离线可开 · 不含凭据、个人资料、会话原文或内部私密数据</div>
+    <nav class="toc" aria-label="页内目录">
+      <a href="#summary">一页看懂</a>
+      <a href="#framework">能力总览</a>
+      <a href="#prompt">提示词分层</a>
+      <a href="#projects">项目册与路由</a>
+      <a href="#comm">跨会话通信</a>
+      <a href="#dispatch">派活</a>
+      <a href="#acceptance">验收与红队</a>
+      <a href="#memory">记忆与台账</a>
+      <a href="#context">上下文治理</a>
+      <a href="#watch">值守</a>
+      <a href="#templates">模板固化</a>
+      <a href="#ui-voice">界面与语音</a>
+      <a href="#lessons">取舍与踩坑</a>
+      <a href="#proma">给 Proma 的建议</a>
+      <a href="#sources">文件索引</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="summary">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">00</span><h2>一页看懂</h2></div>
+      <p class="lead"><b>一句话定位：参谋长是决策副官与协调者，不是执行器；用户是唯一对外界面；项目内的实现、修复和调研，归各项目工作区根会话。</b></p>
+      <div class="kpis">
+        <div class="kpi brand"><div class="k">对外界面</div><div class="v">1 个</div><div class="n">只有参谋长直接对用户说话</div></div>
+        <div class="kpi"><div class="k">路由</div><div class="v">3 条</div><div class="n">项目根会话 / 一次性辅助 / 轻量查询</div></div>
+        <div class="kpi ok"><div class="k">任务书</div><div class="v">6 件套</div><div class="n">目标·边界·必读·产出·验收·预算</div></div>
+        <div class="kpi warn"><div class="k">上下文</div><div class="v">50 / 65</div><div class="n">百分比：提醒线 / 强制交棒线</div></div>
+      </div>
+      <div class="grid2">
+        <div class="mini">
+          <h3>三条路由</h3>
+          <p><b>A · 项目根会话</b>：项目内实现、修复、调研 → <code>assistant_session_send</code> 给项目工作区根会话。</p>
+          <p><b>B · 一次性辅助</b>：只读审计、红队、简报/HTML 制作 → 参谋长工作区子会话（<code>assistant_dispatch</code>/<code>assistant_run</code>，带 <code>purpose</code>）。</p>
+          <p><b>C · 轻量查询</b>：读一个文件、看一个状态 → 参谋长自己做，不陷入长执行。</p>
+        </div>
+        <div class="mini">
+          <h3>四层护栏</h3>
+          <p><b>提示词分层</b>：人格、工作规则、回复硬规约、记忆、聚焦、AGENTS.md 各司其职。</p>
+          <p><b>路由守卫</b>：项目实现不得派进参谋长子会话；错误立即变成 <code>E_ROUTE</code> 并指回根会话。</p>
+          <p><b>上下文护栏</b>：水位纪律 + compaction 安全网 + tokenMeter 自动提醒。</p>
+          <p><b>独立验收</b>：不采信自报，读产物、跑测试、必要时红队复审。</p>
+        </div>
+      </div>
+      <div class="callout"><b>先记住这个闭环：</b>用户目标 → 参谋长判断与路由 → 项目根会话/子会话执行 → 回合结束回执 → 参谋长验收 → 用户看到简短结论与可点开的附件链接。</div>
+      <span class="ev"><b>证据索引：</b><code>docs/55-p0-routing-receipt-context.md</code> · <code>docs/52-chief-prompt-and-md-chain.md</code> · <code>docs/54-chief-html-briefing.md</code></span>
+    </div>
+  </section>
+
+  <section id="framework">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">01</span><h2>能力框架总览</h2></div>
+      <p class="lead">把“调度管理”拆成十个可独立演进的模块。角色、路由、通信和验收是骨架；记忆、上下文、模板和界面让它从“能派活”变成“能长期稳定运行”。</p>
+      <figure class="figure">
+        <svg viewBox="0 0 1060 430" role="img" aria-label="参谋长式调度管理架构：用户、参谋长、项目根会话、子会话和支撑层">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+            </marker>
+          </defs>
+          <rect class="dbox-accent" x="370" y="12" width="320" height="48" rx="12"/>
+          <text class="dtxt" text-anchor="middle" x="530" y="42">用户（唯一对外界面）</text>
+          <line class="dline" x1="530" y1="60" x2="530" y2="92" marker-end="url(#arrow)"/>
+          <rect class="dbox-accent" x="310" y="96" width="440" height="76" rx="12"/>
+          <text class="dtxt" text-anchor="middle" x="530" y="128">参谋长（决策副官）</text>
+          <text class="dsub" text-anchor="middle" x="530" y="151">判断 · 路由 · 调度 · 验收 · 对外唯一界面</text>
+          <line class="dline" x1="420" y1="172" x2="220" y2="208" marker-end="url(#arrow)"/>
+          <line class="dline" x1="640" y1="172" x2="840" y2="208" marker-end="url(#arrow)"/>
+          <text class="dlabel" x="250" y="188">assistant_session_send</text>
+          <text class="dlabel" x="700" y="188">assistant_dispatch</text>
+          <rect class="dbox" x="40" y="212" width="360" height="74" rx="12"/>
+          <text class="dtxt" text-anchor="middle" x="220" y="241">项目工作区根会话 A</text>
+          <text class="dsub" text-anchor="middle" x="220" y="263">实现 / 修复 / 调研 / 交付（项目归口）</text>
+          <rect class="dbox" x="660" y="212" width="360" height="74" rx="12"/>
+          <text class="dtxt" text-anchor="middle" x="840" y="241">参谋长工作区子会话 B</text>
+          <text class="dsub" text-anchor="middle" x="840" y="263">只读 / 红队审计 / HTML 简报制作</text>
+          <text class="dlabel" text-anchor="middle" x="840" y="300">purpose = readonly / audit / redteam / briefing</text>
+          <line class="dline" x1="220" y1="286" x2="220" y2="318" marker-end="url(#arrow)"/>
+          <line class="dline" x1="840" y1="306" x2="840" y2="338" marker-end="url(#arrow)"/>
+          <rect class="dbox" x="70" y="322" width="300" height="44" rx="10"/>
+          <text class="dsub" text-anchor="middle" x="220" y="349">子会话 / worker（任务树 / DAG / 回执）</text>
+          <rect class="dbox" x="690" y="342" width="300" height="44" rx="10"/>
+          <text class="dsub" text-anchor="middle" x="840" y="369">产物 → 验收 → 证据 / HTML 附件</text>
+          <rect class="dbox-rail" x="40" y="390" width="230" height="30" rx="8"/>
+          <text class="dlabel" text-anchor="middle" x="155" y="410">项目册 · 根会话绑定</text>
+          <rect class="dbox-rail" x="284" y="390" width="230" height="30" rx="8"/>
+          <text class="dlabel" text-anchor="middle" x="399" y="410">记忆 · 台账 · 每日日志</text>
+          <rect class="dbox-rail" x="528" y="390" width="230" height="30" rx="8"/>
+          <text class="dlabel" text-anchor="middle" x="643" y="410">上下文水位 · 护栏</text>
+          <rect class="dbox-rail" x="772" y="390" width="250" height="30" rx="8"/>
+          <text class="dlabel" text-anchor="middle" x="897" y="410">自动回执 · 审计 · 模型路由</text>
+        </svg>
+        <figcaption>图 1 · 角色与数据流（机制示意）。主链是“用户 → 参谋长 → 项目根会话/受控子会话 → 验收与回执”；底部是支撑能力。</figcaption>
+      </figure>
+      <div class="capgrid">
+        <a class="cap" href="#prompt"><span class="num">01</span><b>角色与提示词分层</b><span>人格 / 工作规则 / 回复硬规约 / 记忆 / 聚焦 / AGENTS.md</span></a>
+        <a class="cap" href="#projects"><span class="num">02</span><b>项目册与路由</b><span>projects.json、根会话绑定、三条路由、最小查询链</span></a>
+        <a class="cap" href="#comm"><span class="num">03</span><b>跨会话通信</b><span>session_list / read / send、queue/steer、回合结束回执</span></a>
+        <a class="cap" href="#dispatch"><span class="num">04</span><b>派活</b><span>dispatch / run / continue、六件套任务书、mroute、深度与工具约束</span></a>
+        <a class="cap" href="#acceptance"><span class="num">05</span><b>验收与红队</b><span>不采信自报、独立复审、产物与 benchmark</span></a>
+        <a class="cap" href="#memory"><span class="num">06</span><b>记忆与台账</b><span>verified/candidate、用户级/项目级、revision、daily、AGENDA</span></a>
+        <a class="cap" href="#context"><span class="num">07</span><b>上下文治理</b><span>35/50/65/80 水位、compaction、session_handoff、tokenMeter 护栏</span></a>
+        <a class="cap" href="#watch"><span class="num">08</span><b>值守与主动</b><span>assistant_watch：只读、预算、冷却、静默时段</span></a>
+        <a class="cap" href="#templates"><span class="num">09</span><b>模板固化</b><span>keeper_learn/playbook、dag 声明式子计划、任务树</span></a>
+        <a class="cap" href="#ui-voice"><span class="num">10</span><b>界面与语音</b><span>浮窗投影、上下文读数同源、语音合并、热键冲突</span></a>
+      </div>
+      <div class="callout"><b>为什么不是“更大的单 agent”？</b>因为人的问题是协调复杂度，不是模型上下文不够长：谁负责、何时路由、怎么证明、何时停手，只有在角色、数据与验收层才能解决。</div>
+    </div>
+  </section>
+
+  <section id="prompt">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">02</span><h2>角色与提示词分层</h2></div>
+      <p class="lead">身份稳定、工作规则可维护、回复可约束、信息按需加载——四件事分开管理，才不会被一份越来越长的提示词拖垮。</p>
+      <table>
+        <thead><tr><th>层</th><th>承载内容</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td>人格层</td><td>SOUL / IDENTITY / RELATIONSHIP</td><td>“是谁、与用户什么关系”，长期稳定</td></tr>
+          <tr><td>工作规则层</td><td>OPERATING</td><td>开场、纪律、安全、内外部、协作、水位与回复风格</td></tr>
+          <tr><td>回复硬规约</td><td>CHIEF_STYLE_BLOCK</td><td>唯一对外界面；不转发原文；≤3 句/约 120 字/最多 3 件事；细节进附件</td></tr>
+          <tr><td>记忆与聚焦</td><td>verified 记忆块、当前激活项目</td><td>回忆事实；当前目标、下一步、状态与项目根会话</td></tr>
+          <tr><td>工作区规则</td><td>AGENTS.md 链</td><td>由 DSH 的原生 agent-instructions 作为持久 user-message 基线注入</td></tr>
+          <tr><td>动态护栏</td><td>上下文水位自动提示</td><td>tokenMeter 50% 提醒 / 65% 强制交棒</td></tr>
+        </tbody>
+      </table>
+      <details open>
+        <summary>哪些 MD 会自动进上下文？哪些不会？<span class="chev">▶</span></summary>
+        <div class="body">
+          <p><span class="tag root">自动</span>运行时 persona 文件（运行目录的 IDENTITY/SOUL/RELATIONSHIP/OPERATING）、personal-core 生成的回复规约/聚焦/记忆/技能索引、工作区根 AGENTS.md 链（由宿主原生插件加载）。</p>
+          <p><span class="tag note">按需</span>仓库 <code>docs/**</code>、README、历史报告、<code>memory/daily/*.md</code>、技能正文、项目源文件：只有模型主动 read/grep/技能加载时才会进入上下文。</p>
+          <p><span class="tag host">维护点</span>仓库里的 persona 文件是模板，已有运行目录文件不会自动覆盖；改运行规则需同步 live 文件。改 chief 预设组合通常只影响新创建的 Agent。</p>
+        </div>
+      </details>
+      <details>
+        <summary>回复硬规约：把“说重点”变成可检查的约束<span class="chev">▶</span></summary>
+        <div class="body">
+          <ul>
+            <li>用户唯一对外界面；经理/team leader/子会话的回报不得原文转发，先判断、去重、提炼。</li>
+            <li>默认只输出：一句结论 + 最多三条重点；总长 ≤3 句、约 120 字；语音 1–2 句。</li>
+            <li>没有真正需要用户决定的事，不要求用户拍板。</li>
+            <li>细节写进附件：给人看是单文件交互式 HTML；同主题 MD 只做备案与 agent 交互；回复最多 1–2 个标准 Markdown 文件链接。</li>
+          </ul>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/52-chief-prompt-and-md-chain.md</code> · <code>docs/53-chief-reply-tighten.md</code> · <code>docs/54-chief-html-briefing.md</code></span>
+    </div>
+  </section>
+
+  <section id="projects">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">03</span><h2>项目册与路由</h2></div>
+      <p class="lead">让“这件事归谁做”成为数据，而不是每次靠人记。</p>
+      <div class="grid2">
+        <div class="mini">
+          <h3>项目册最小字段</h3>
+          <p><code>id / title / path</code>；<code>goal / next / status</code>；<code>active_root_session_id</code>；<code>root_sessions[]</code>；<code>sessions[]</code>；<code>activity</code> 缓存。</p>
+          <p class="muted small">根会话可接棒：新根绑定，旧根标 handed_off；换绑时用 handoff_from 防误操作。</p>
+        </div>
+        <div class="mini">
+          <h3>最小查询链</h3>
+          <p>① <code>assistant_brief</code> 或项目列表读聚合状态；② <code>assistant_session_list</code> 按工作区/名称找根会话；③ 只在需要判断时 <code>assistant_session_read</code> 读最近几轮。</p>
+          <p class="muted small">派活前不要 grep 源码或整篇读历史；实现细节交给根会话。</p>
+        </div>
+      </div>
+      <h3 style="margin-top:16px">三条路由</h3>
+      <table>
+        <thead><tr><th>路由</th><th>何时走</th><th>入口</th><th>关键约束</th></tr></thead>
+        <tbody>
+          <tr><td><b>A · 项目根会话</b></td><td>项目内实现、修复、开发、调研、交付</td><td><code>assistant_session_send</code> 给项目根会话</td><td>根会话由项目册绑定；它自己带团队</td></tr>
+          <tr><td><b>B · 一次性辅助</b></td><td>只读审计、红队、专题简报、HTML 制作</td><td>参谋长工作区子会话</td><td>显式 <code>purpose</code>；不承接项目实现</td></tr>
+          <tr><td><b>C · 轻量查询</b></td><td>读一个文件、看状态</td><td>参谋长自己</td><td>不长执行、不陷入实现</td></tr>
+        </tbody>
+      </table>
+      <details open>
+        <summary>可执行的路由守卫：错误路径立即显形<span class="chev">▶</span></summary>
+        <div class="body">
+          <p>聚焦块自动带出当前项目的根会话 id 与路由句。参谋长工作区向登记项目派工时，<code>assistant_dispatch</code>/<code>assistant_run</code> 会检查目的/关键词：项目内实现、修复、调研会被 <code>E_ROUTE</code> 拦截，错误信息直接给出根会话 id 与正确用法。</p>
+          <p>一次性任务可用 <code>purpose=readonly|audit|redteam|briefing</code> 放行；<code>project_work</code> 明确拒绝。限制：这是关键词 + 声明的低成本护栏，不是语义安全分类器。</p>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/42-chief-dispatch-requirements.md</code> · <code>docs/44-chief-dispatch-pilot-sop.md</code> · <code>docs/55-p0-routing-receipt-context.md</code></span>
+    </div>
+  </section>
+
+  <section id="comm">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">04</span><h2>跨会话通信</h2></div>
+      <p class="lead">跨会话不是直接改对方上下文，而是“带来源标记、带状态、带回执”的消息投递。</p>
+      <div class="grid2">
+        <div class="mini"><h3>三个入口</h3><p><code>assistant_session_list</code> 枚举会话（工作区、标题、运行状态、根/子关系）。</p><p><code>assistant_session_read</code> 读最近几轮文本；不输出工具调用细节与凭据；长文本截断，子会话需父会话地址。</p></div>
+        <div class="mini"><h3>投递纪律</h3><p><code>assistant_session_send</code> 强制加“来自……代用户转达，非用户本人输入”标记；写审计（只存 sha256 与长度，不存正文）；同一目标 60 秒最多 3 条；上限 8000 字。</p></div>
+      </div>
+      <details open>
+        <summary>queue / steer：先看目标状态再选投递方式<span class="chev">▶</span></summary>
+        <div class="body">
+          <ul>
+            <li>目标空闲 → <code>queue</code>（followup，唤醒下一回合）。</li>
+            <li>目标运行中或等待人工输入 → <code>steer</code>（插入下一步，避免只在回合边界排队）。</li>
+            <li>目标等待用户回答时，返回会明确说明“已插入下一步但需人工回答后才继续”，避免把 delivered 误读为已执行。</li>
+          </ul>
+        </div>
+      </details>
+      <details open>
+        <summary>回合结束自动回执（P0-2，已实现）<span class="chev">▶</span></summary>
+        <div class="body">
+          <p><b>以前：</b>send 只是单向把消息放入目标 inbox；目标回合结束后不会自动通知来源会话，目标必须自己记得再调用 send。</p>
+          <ol>
+            <li>来源投递成功后，登记 <code>(target ← source)</code> 待回执。</li>
+            <li>目标在 <code>agent/turn-stopping</code>（回合结束前）时，把本轮最后一条非空 assistant 文本压成一行，带“自动回执 · 非用户本人输入”标记发回来源。</li>
+            <li>同文去重；目标显式回报来源时清除 pending，不再自动回执，也不反向登记（避免“回执的回执”）。</li>
+            <li>待回执 120 分钟过期；仅进程内存储，插件重载/重启丢失；投递失败下一回合重试。</li>
+          </ol>
+          <p class="muted small">如果目标只是“派了子会话，等回报”的中途回合，来源会先收到回合结束回执；最终完成后的下一回合若仍未显式回报，会再收到更新回执。</p>
+        </div>
+      </details>
+      <details>
+        <summary>子会话可寻址、续聊与宿主边界<span class="chev">▶</span></summary>
+        <div class="body">
+          <p><code>assistant_session_send</code> 目标是子会话（带 parentSessionId）时，优先走宿主 <code>subagents.sendMessage</code>，避免 <code>sessionController.prompt</code> 对子会话报 agent-busy。</p>
+          <p><code>assistant_continue</code> 支持直接传 <code>assistant_dispatch</code> 子会话的完整 UUID；同树内走 sendMessage，跨树尝试恢复持久化会话。</p>
+          <p><span class="tag host">宿主边界</span>宿主 subagent 完成通知只送给 <b>resident 的直接父级</b>，不恢复离线父级；chief 工具面也没有取消子会话工具（宿主已有 <code>ctx.subagents.interrupt</code>/<code>interrupt_agent</code>）。离线父级唤醒需要宿主支持；临时做法是用常驻项目根会话带队，或让指挥官调用 <code>wait_agent</code> 保持在线。</p>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/55-p0-routing-receipt-context.md</code> §3 · <code>docs/54-chief-html-briefing.md</code> §4.1–4.3</span>
+    </div>
+  </section>
+
+  <section id="dispatch">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">05</span><h2>派活</h2></div>
+      <p class="lead">派活的核心不是“调用一个 subagent”，而是给出一份自包含任务书，并明确谁负责、谁验收、什么时候停。</p>
+      <table>
+        <thead><tr><th>工具</th><th>用途</th><th>关键点</th></tr></thead>
+        <tbody>
+          <tr><td><code>assistant_dispatch</code></td><td>参谋长工作区受控子会话</td><td>cwd/模型/深度/超时/输出 schema 可指定；完成通知自动回父会话；只做一次性只读/红队/简报时传 purpose</td></tr>
+          <tr><td><code>assistant_run</code></td><td>旧的项目执行子会话入口</td><td>项目实现优先根会话；从参谋长工作区对项目默认拦截，避免绕过根会话</td></tr>
+          <tr><td><code>assistant_continue</code></td><td>续聊既有子会话</td><td>项目已登记会话按 id/名称；未登记的 dispatch 子会话给完整 UUID</td></tr>
+        </tbody>
+      </table>
+      <div class="grid2" style="margin-top:12px">
+        <div class="mini">
+          <h3>六件套任务书</h3>
+          <p>① 一句话目标 ② 范围/禁止区 ③ 必读文件 ④ 产出绝对路径与格式 ⑤ 验收标准/命令 ⑥ 预算与停止条件。</p>
+          <p class="muted small">任务书自包含，子会话不用猜；参谋长只写任务书与验收，不亲自写实现。</p>
+        </div>
+        <div class="mini">
+          <h3>模型路由（mroute）</h3>
+          <p>派遣前用 <code>mroute_dispatch_plan</code> / <code>model_route_query</code>：按渠道付费类型、能力档位、优先级、余额/额度新鲜度、环境限制选模型与思考等级。</p>
+          <p class="muted small">模型路由与 worker 渠道应保持一致，并在派发参数中显式填写 provider/model/effort，不让“父路由继承”想当然。</p>
+        </div>
+      </div>
+      <details>
+        <summary>子会话工具面、深度与权限边界<span class="chev">▶</span></summary>
+        <div class="body">
+          <ul>
+            <li>子会话可用独立预设/工具面；cwd 必须位于允许根；dispatch 最大深度默认 2、上限 3（可配置更深树由宿主设置）。</li>
+            <li>子会话默认不拿跨会话桥工具（只有无 parent 的根会话可以），避免权限扩散。</li>
+            <li><code>delivery:'parent'</code> 让子会话最终结果自动回派发它的会话；但只对仍 resident 的父级有效。</li>
+            <li>子会话超时默认 900 秒、上限 3600 秒；超时只做尽力 dispose，不是细粒度取消。</li>
+          </ul>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/41-chief-dispatch-capability-gap.md</code> · <code>docs/44-chief-dispatch-pilot-sop.md</code> · <code>docs/55-p0-routing-receipt-context.md</code></span>
+    </div>
+  </section>
+
+  <section id="acceptance">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">06</span><h2>验收与红队</h2></div>
+      <p class="lead"><b>不采信自报</b>是整套系统的核心纪律：调度系统的核心竞争力，不是能派多少 agent，而是能证明完成了什么。</p>
+      <div class="grid2">
+        <div class="mini"><h3>验收四步</h3><p>读产物 → 看测试/命令退出码/数字 → 检查事实/推断/待确认是否标明 → 记录残留与下一步。</p></div>
+        <div class="mini"><h3>红队机制</h3><p>高风险或认知偏差大的任务另派独立红队（不同模型、不同会话）复审；发现问题退回重做；最后公开残余风险，不宣称完美。</p></div>
+      </div>
+      <div class="callout ok"><b>可验证样例：</b>某元方法论流程经过多轮红队复审（v1.5 → v1.6 → v1.7 → v1.8），挡回假门禁、自报隔离、构造性计数等问题，最终仍保留残余风险；一个受控工作记忆实验中 B 组 <b>4/5 达线</b>，中位调用次数相对基线下降 <b>87.5%</b>。</div>
+      <details>
+        <summary>交付形态：HTML 给人，MD 留档<span class="chev">▶</span></summary>
+        <div class="body">
+          <p>给人看的专题简报/报告附件用单文件交互式 HTML：离线可开、结论先行、可折叠看细节、主题切换、复制路径、无 JS 可读、响应式、打印友好。由子会话制作、参谋长验收后再给链接。</p>
+          <p>同主题 MD 只做事实源、明细、状态、来源与 agent 会话交互；不代替 HTML。HTML 页面能独立阅读，末尾保留事实截至日期和来源索引。</p>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/44-chief-dispatch-pilot-sop.md</code> · <code>docs/54-chief-html-briefing.md</code> · <code>docs/55-p0-routing-receipt-context.md</code></span>
+    </div>
+  </section>
+
+  <section id="memory">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">07</span><h2>记忆与台账</h2></div>
+      <p class="lead">“记住”不是把上下文留长，而是把事实、流水和决策分仓，并标明哪些已经确认。</p>
+      <table>
+        <thead><tr><th>资产</th><th>内容</th><th>注入/使用规则</th></tr></thead>
+        <tbody>
+          <tr><td>长期记忆 <code>assistant_remember</code></td><td>用户级/项目级；kind = fact / preference / decision / stance</td><td>candidate / verified 两态；只把 verified 且属于当前用户/激活项目的记忆注入开场块</td></tr>
+          <tr><td>记忆缓存</td><td>已确认记忆块</td><td>按记忆 Store revision 失效重建；同一会话保持字节稳定</td></tr>
+          <tr><td>每日流水</td><td><code>memory/daily/YYYY-MM-DD.md</code></td><td>原始事件、变更、决策；按需读今天+昨天，不自动全量注入</td></tr>
+          <tr><td>AGENDA 四表</td><td>在途派活 / 答应用户的事 / 未决问题 / 候选想法</td><td>状态与承诺的常驻索引；记录负责人、证据、下一步</td></tr>
+        </tbody>
+      </table>
+      <details>
+        <summary>记忆治理细节<span class="chev">▶</span></summary>
+        <div class="body">
+          <ul>
+            <li>记忆启动块默认约 2000 字（配置可调）；更早事实用 <code>assistant_recall</code> 按需回溯。</li>
+            <li>candidate 不进入提示，等用户确认后转 verified；定期清理积压的候选记忆。</li>
+            <li>长期结论先落盘再回复；记不清就写“不确定”，不要编造事实。</li>
+            <li>记忆文件仍是个人数据边界：不写凭据、私聊原文、完整会话日志；给外部看的材料必须脱敏。</li>
+          </ul>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/46-memory-injection-v2.md</code> · <code>docs/44-chief-dispatch-pilot-sop.md</code></span>
+    </div>
+  </section>
+
+  <section id="context">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">08</span><h2>上下文治理</h2></div>
+      <p class="lead">上下文也是资源预算：先测量，再提醒，再兜底，最后交棒。不要等“满了”才处理。</p>
+      <div class="kpis">
+        <div class="kpi"><div class="k">35%</div><div class="n">大输出落盘，read/grep 带边界</div></div>
+        <div class="kpi"><div class="k">50%</div><div class="n">提醒线：准备 HANDOFF / 分流</div></div>
+        <div class="kpi warn"><div class="k">65%</div><div class="n">强制交棒线</div></div>
+        <div class="kpi bad"><div class="k">≥80%</div><div class="n">视为策略失败</div></div>
+      </div>
+      <div class="grid2">
+        <div class="mini"><h3>compaction 安全网</h3><p>chief 预设挂载 compaction-basic：thresholdRatio 0.7、headroomTokens 65536；tool-result-pruner thresholdChars 8192。模型没主动 handoff 时仍有一层兜底。</p></div>
+        <div class="mini"><h3>tokenMeter 自动护栏</h3><p>动态读取宿主 tokenMeter 的上下文压力：≥50% 注入提醒，≥65% 注入强制交棒提示；低于阈值不占提示。宿主服务缺席时安全降级为空。</p></div>
+      </div>
+      <details>
+        <summary>交棒、事故与边界<span class="chev">▶</span></summary>
+        <div class="body">
+          <p><code>session_handoff</code> 生成 HANDOFF 文件，同层新会话继承工作区、预设、权限、模型与思考等级；文件写清任务、已完成、未完成、风险、证据路径、下一步。接棒后更新项目册根会话绑定。</p>
+          <p><b>真实事故：</b>某长会话曾到 100% 报废——根因是 chief 当时没有 compaction 安全网、50% handoff 全靠模型记得、水位纪律没有自动提醒。修复：compaction 安全网 + 水位纪律 + tokenMeter 自动护栏。残留：<b>自动调用 session_handoff 仍需宿主/交棒工具提供 API</b>，当前是自动提醒 + 模型主动交棒。</p>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/47-float-context-usage-fix.md</code> · <code>docs/48-chief-context-safety-net.md</code> · <code>docs/55-p0-routing-receipt-context.md</code> §4</span>
+    </div>
+  </section>
+
+  <section id="watch">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">09</span><h2>值守与主动</h2></div>
+      <p class="lead">主动能力要可关闭、可审计、可预算、可静默，否则“主动”只会变成打扰。</p>
+      <div class="grid2">
+        <div class="mini"><h3>默认关闭（opt-in）</h3><p><code>assistant_watch</code> 默认不启用；需要用户开启后才有 60 秒心跳与巡检。</p></div>
+        <div class="mini"><h3>只读检查 + 专用值守会话</h3><p>命中后投递到专用值守会话（followup 唤醒）；每日预算、冷却、静默时段防止刷屏。</p></div>
+      </div>
+      <div class="callout warn">写动作、对外发送、不可逆操作仍需用户确认；主动巡检不自动获得这些权限。</div>
+      <span class="ev"><b>证据索引：</b><code>README.md</code>（值守工具与开关）</span>
+    </div>
+  </section>
+
+  <section id="templates">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">10</span><h2>模板固化</h2></div>
+      <p class="lead">把一次成功跑过的流程，变成下次可以直接复用的资产，而不是每次重新编排。</p>
+      <div class="grid2">
+        <div class="mini"><h3>keeper_learn / playbook</h3><p>把一次成功的流程固化成 playbook；下次按需复用。固化前必须确认流程真的成功且有证据。</p></div>
+        <div class="mini"><h3>dag 声明式子计划</h3><p>用声明式 JSON 描述节点、边、subplan、预算、验收条件；编译/校验可提前发现结构错误，运行 journal 可追溯/重放。</p></div>
+      </div>
+      <p style="margin-top:10px">任务树（tree_*）适合多层委派：每个节点有依赖、DoD、验证策略，完成要 harvest/verify。模板是资产，不是日志压缩包。</p>
+      <span class="ev"><b>证据索引：</b><code>README.md</code> · <code>docs/55-p0-routing-receipt-context.md</code>（流程与模板的边界说明）</span>
+    </div>
+  </section>
+
+  <section id="ui-voice">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">11</span><h2>界面与语音</h2></div>
+      <p class="lead">界面只做投影：它应该展示状态与结论，而不是自己重新计算状态或替模型思考。</p>
+      <div class="grid2">
+        <div class="mini"><h3>浮窗 / 项目列表</h3><p>单球展开为会话树、项目列表与状态；项目排序/活动颜色只读项目活动缓存，不在 UI 线程实时扫描文件系统。</p></div>
+        <div class="mini"><h3>上下文读数同源</h3><p>主窗口与浮窗统一读宿主 tokenMeter 的上下文压力；修复前漏算 cacheReadTokens 导致同一会话 0.1% vs 10%，现在统一 input + cacheRead + cacheWrite 与同一取整规则。</p></div>
+      </div>
+      <details>
+        <summary>语音连续合并与热键冲突<span class="chev">▶</span></summary>
+        <div class="body">
+          <ul>
+            <li>连续说话的短段在静默窗（默认 1000ms）内合并；最大等待约 9 秒、最大 600 字；VAD/ASR 在途时暂停 quiet/maxWait，避免长句被切半。</li>
+            <li>助手思考阶段的普通话音进入合并缓冲；播报中无缓冲仍可即时打断；显式打断词/退下词语义不变。</li>
+            <li>语音对话热键与输入法/系统热键分开处理，系统级热键可配置、可留空；按住说话的注入前先聚焦目标窗口。</li>
+            <li>语音体验三原则：合并（减少碎片）、可打断（用户优先）、可验证（用真实 PCM 注入走真实链路）。</li>
+          </ul>
+        </div>
+      </details>
+      <span class="ev"><b>证据索引：</b><code>docs/45-staff-project-list-activity.md</code> · <code>docs/47-float-context-usage-fix.md</code> · <code>docs/51-voice-merge-hotkey-fix.md</code> · <code>docs/43-voice-turn-aggregation-prd.md</code></span>
+    </div>
+  </section>
+
+  <section id="lessons">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">12</span><h2>关键设计取舍与踩过的坑</h2></div>
+      <p class="lead">下面每条都是“现象 → 根因 → 做法 → 残留”。它们比功能清单更能说明一套调度系统为什么会变成现在这样。</p>
+      <div class="pitlist">
+        <div class="pit">
+          <h3>1 · 上下文到 100% 报废</h3>
+          <p><b>现象：</b>长会话耗尽上下文，任务无法继续。</p>
+          <p><b>根因：</b>没有 compaction 安全网；50% handoff 全靠记得；水位纪律无自动提醒。</p>
+          <p><b>做法：</b>compaction-basic（0.7 / headroom 65536）+ tool-result-pruner；35/50/65/80 水位纪律；tokenMeter 50/65 自动护栏。</p>
+          <p><b>残留：</b>自动调用 session_handoff 仍需宿主 API。</p>
+        </div>
+        <div class="pit">
+          <h3>2 · 路由错位</h3>
+          <p><b>现象：</b>项目内实现被派成参谋长工作区子会话。</p>
+          <p><b>根因：</b>只有“派活优先”的原则，没有数据与执行层面的归属校验。</p>
+          <p><b>做法：</b>项目册根会话绑定 + 聚焦块带根会话 + E_ROUTE 守卫 + purpose 声明 + assistant_run 默认拦截。</p>
+          <p><b>残留：</b>关键词/purpose 不是语义分类器。</p>
+        </div>
+        <div class="pit">
+          <h3>3 · 子会话不可 steer / 无统一续聊</h3>
+          <p><b>现象：</b>send 对 dispatch 子会话报 agent-busy；continue 只认 run 会话；取消只能等超时。</p>
+          <p><b>根因：</b>两套入口；sessionController 不能直接投递子会话；chief 工具面没有取消工具。</p>
+          <p><b>做法：</b>子会话目标走 <code>subagents.sendMessage</code>；continue 支持 dispatch UUID；超时 dispose 兜底。</p>
+          <p><b>残留：</b>取消需宿主暴露 interrupt 工具；dispatch timeout 不是细粒度取消。</p>
+        </div>
+        <div class="pit">
+          <h3>4 · 完成回执缺口</h3>
+          <p><b>现象：</b>“已经完成”但参谋长/用户没收到新消息；根会话其实还在修订。</p>
+          <p><b>根因：</b>send 是单向队列；来源没有回调；目标不记得再 send 就静默；离线子会话父级不在通知范围。</p>
+          <p><b>做法：</b><code>agent/turn-stopping</code> 自动回执来源；同文去重；显式回报清除；失败重试。</p>
+          <p><b>残留：</b>回执是进程内存态；重载丢失 pending；离线父级唤醒需宿主。</p>
+        </div>
+        <div class="pit">
+          <h3>5 · 浮窗上下文读数不一致</h3>
+          <p><b>现象：</b>主窗口 10%，浮窗 0.1%。</p>
+          <p><b>根因：</b>漏了缓存命中的 cacheReadTokens；取整/封顶口径不同。</p>
+          <p><b>做法：</b>统一 input + cacheRead + cacheWrite；用宿主的上下文压力投影；同规则取整封顶。</p>
+          <p><b>启示：</b>同一指标只能有一个测量服务/口径。</p>
+        </div>
+        <div class="pit">
+          <h3>6 · 冒名与自报假修</h3>
+          <p><b>现象：</b>子会话自报“已修复”，实际门禁仍不生效或只改了表面文字。</p>
+          <p><b>根因：</b>模型会自评；同源自查有盲区；没有强制独立验收。</p>
+          <p><b>做法：</b>验收读产物/跑测试；独立红队复审；失败退回重做；公开残余。</p>
+          <p><b>启示：</b>调度系统的核心竞争力是“能证明完成了什么”。</p>
+        </div>
+      </div>
+      <div class="callout warn"><b>另一个交付教训：</b>不要把人看的最终汇报和 agent 记录混成一种格式。给人：单文件交互式 HTML（结论先行、可折叠、可回查）；给记录：MD 作为事实源与留档。</div>
+      <span class="ev"><b>证据索引：</b><code>docs/47</code> · <code>docs/48</code> · <code>docs/51</code> · <code>docs/55</code></span>
+    </div>
+  </section>
+
+  <section id="proma">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">13</span><h2>给 Proma bot 的 8 条可借鉴建议</h2></div>
+      <p class="lead">按“先做什么、接口/数据结构建议、组织方式”展开。先借鉴机制，不要照抄实现细节。</p>
+      <div class="recs">
+        <div class="rec"><h3>定一个对外 supervisor 角色</h3><p>不要让多个 bot 抢着对用户说话。指定一个决策/协调者，其他 bot 默认只对它汇报。数据结构：<code>{ role: 'supervisor' | 'project_root' | 'worker', workspace, parent? }</code>。</p></div>
+        <div class="rec"><h3>做项目注册表 + 根会话绑定</h3><p>记录 <code>project_id, title, path, goal, next, status, active_root_session_id, root_sessions[], sessions[]</code>；派活前先问“归哪个项目根会话”；在工具/路由层校验，不只写在提示词里。</p></div>
+        <div class="rec"><h3>消息变成带来源/目标/请求号的对象</h3><p>字段：<code>source_session, target_session, request_id, kind(task|reply|event), text, created_at</code>；单向注入 + 强制来源标记 + 限流 + 审计，不直接改对方上下文。</p></div>
+        <div class="rec"><h3>回合结束必须闭合回执</h3><p>状态机：派发 → 目标回合结束 → 回执来源 → 来源验收；回执幂等、去重、可重试；在目标侧用生命周期钩子，而不是靠模型记得 send；离线任务用持久化 pending/receipt 表。</p></div>
+        <div class="rec"><h3>验收独立且可执行</h3><p>子会话交产物，supervisor 只看文件、测试、命令退出码和 benchmark；重要任务加独立红队；不用模型自评作为通过条件；用少量固定题建立最小基准。</p></div>
+        <div class="rec"><h3>上下文和记忆都当预算管理</h3><p>为 token、记忆、并发、模型额度设阈值与降级；约 50% 提醒、65% 强制交棒；compaction 兜底；明确“哪些自动注入、哪些按需读取、来源是什么”。</p></div>
+        <div class="rec"><h3>模板与声明式编排</h3><p>把成功流程固化成版本化 playbook；用声明式子计划/任务树表达依赖、预算与验收；保存运行 journal 与产物索引，便于重放、审计、回滚。</p></div>
+        <div class="rec"><h3>UI/语音只做投影，度量同源</h3><p>浮窗、主界面、语音读同一份状态与 token 压力；上下文读数纳入所有缓存桶；语音合并感知 VAD/ASR 在途状态；热键冲突可配置；对用户呈现“结论 + 证据链接”。</p></div>
+      </div>
+      <div class="callout ok"><b>如果只先做三件事：</b>① 一个对外 supervisor + 项目根会话路由；② 任务状态机与回执（含记录/审计）；③ 独立、基于产物的验收。三者闭环后，再扩记忆、上下文治理、语音和模板。</div>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="card">
+      <div class="sec-head"><span class="sec-no">14</span><h2>实现文件索引（可公开文档）</h2></div>
+      <p class="lead">参考实现仓库中的机制文档，按 docs/ 目录列名；不含凭据、会话原文或内部工作数据。</p>
+      <div class="source">
+        <span><code>docs/40-project-activity-stat.md</code> — 项目动态后台统计</span>
+        <span><code>docs/41-chief-dispatch-capability-gap.md</code> — 项目级总调度能力差距分析</span>
+        <span><code>docs/42-chief-dispatch-requirements.md</code> — 项目级总调度需求确认单</span>
+        <span><code>docs/43-voice-turn-aggregation-prd.md</code> — 语音连续输入合并 PRD</span>
+        <span><code>docs/44-chief-dispatch-pilot-sop.md</code> — 项目级总调度试点 SOP</span>
+        <span><code>docs/45-staff-project-list-activity.md</code> — 浮窗项目列表活动/排序</span>
+        <span><code>docs/46-memory-injection-v2.md</code> — 记忆注入与实时共享</span>
+        <span><code>docs/47-float-context-usage-fix.md</code> — 上下文读数口径统一</span>
+        <span><code>docs/48-chief-context-safety-net.md</code> — 上下文安全网与水位纪律</span>
+        <span><code>docs/49-project-activity-color-missing.md</code> — 活动颜色问题排查</span>
+        <span><code>docs/50-dsh-0.4-upgrade.md</code> — DSH 0.4 兼容修复</span>
+        <span><code>docs/51-voice-merge-hotkey-fix.md</code> — 语音合并与热键修复</span>
+        <span><code>docs/52-chief-prompt-and-md-chain.md</code> — 参谋长提示词与 MD 载入链</span>
+        <span><code>docs/53-chief-reply-tighten.md</code> — 回复硬规约再收紧</span>
+        <span><code>docs/54-chief-html-briefing.md</code> — 交互式 HTML 简报与 MD 留档</span>
+        <span><code>docs/55-p0-routing-receipt-context.md</code> — 路由守卫、自动回执、上下文护栏</span>
+        <span><code>README.md</code> — 项目总览、运行与自检入口</span>
+      </div>
+      <p class="small muted" style="margin-top:12px">说明：数字为参考实现当时实测/自检口径（selfcheck 362/362），不是跨系统通用基准；本文是工程分享，不是 Proma 的实现规范。</p>
+      <div class="callout warn"><b>边界与未验证项：</b>自动回执、子会话消息路由、上下文护栏有单元测试与本地自检，但部分宿主限制（离线子会话父级唤醒、chief 取消工具、自动 handoff API）仍需宿主侧改动或配置。Proma 的进程模型、存储、权限、UI 与 DSH 不同，借鉴时应先做最小 PoC。</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><b>事实截至 2026-12-29。</b>本文是机制分享与参考实现总结，不是新的状态记录或跨系统规范；冲突时以参考实现仓库及对应公开文档为准。</p>
+    <p>不含凭据、个人资料、会话原文和内部私密内容；单文件、自包含、零外部依赖，可离线双击打开。</p>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  var root = document.documentElement;
+  var THEME_KEY = 'html-explainer-theme';
+  var MODES = ['auto', 'light', 'dark'];
+  var LABEL = { auto: '🌗 自动', light: '☀️ 浅色', dark: '🌙 深色' };
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function readTheme() {
+    try {
+      var v = localStorage.getItem(THEME_KEY);
+      return MODES.indexOf(v) >= 0 ? v : 'auto';
+    } catch (e) { return 'auto'; }
+  }
+  function writeTheme(v) {
+    try { localStorage.setItem(THEME_KEY, v); } catch (e) { /* 忽略 */ }
+  }
+  function applyTheme(mode) {
+    if (mode === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', mode);
+    var btn = document.getElementById('theme-toggle');
+    if (btn) {
+      btn.textContent = LABEL[mode];
+      btn.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false');
+      btn.setAttribute('title', '当前：' + mode + '（点按切换 自动 → 浅色 → 深色）');
+    }
+  }
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1900);
+  }
+  function showPathFallback(p) {
+    var host = document.querySelector('.topbar .inner');
+    if (!host) return;
+    var el = document.getElementById('path-fallback');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'path-fallback';
+      el.className = 'path-fallback';
+      el.innerHTML = '<span>本页路径：</span><code></code>';
+      host.appendChild(el);
+    }
+    el.querySelector('code').textContent = p;
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(el.querySelector('code'));
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* 不影响可读性 */ }
+  }
+  function pagePath() {
+    var declared = document.body.getAttribute('data-page-path') || '';
+    if (location.protocol === 'file:') {
+      try {
+        var p = decodeURIComponent(location.pathname);
+        if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+        p = p.replace(/\//g, '\\');
+        if (p) return p;
+      } catch (e) { /* 回退声明值 */ }
+    }
+    return declared;
+  }
+  function fallbackCopy(text, done) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      done(ok);
+    } catch (e) { done(false); }
+  }
+  function copyText(text, done) {
+    if (!text) { done(false); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+      return;
+    }
+    fallbackCopy(text, done);
+  }
+  var current = readTheme();
+  applyTheme(current);
+  var themeBtn = document.getElementById('theme-toggle');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      current = MODES[(MODES.indexOf(current) + 1) % MODES.length];
+      applyTheme(current);
+      writeTheme(current);
+      toast('色调：' + { auto: '跟随系统', light: '浅色', dark: '深色' }[current]);
+    });
+  }
+  var copyBtn = document.getElementById('copy-path');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      var p = pagePath();
+      copyText(p, function (ok) {
+        if (ok) toast('已复制：' + p);
+        else { showPathFallback(p); toast('复制失败（浏览器权限限制），路径已显示，可手动选中复制'); }
+      });
+    });
+  }
+  var expandBtn = document.getElementById('expand-btn');
+  var allOpen = false;
+  if (expandBtn) {
+    expandBtn.addEventListener('click', function () {
+      allOpen = !allOpen;
+      var items = document.querySelectorAll('details');
+      for (var i = 0; i < items.length; i++) items[i].open = allOpen;
+      expandBtn.textContent = allOpen ? '收起全部' : '展开全部';
+    });
+  }
+  var printBtn = document.getElementById('print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', function () {
+      var items = document.querySelectorAll('details');
+      for (var i = 0; i < items.length; i++) items[i].open = true;
+      window.print();
+    });
+  }
+})();
+</script>
+</body>
+</html>

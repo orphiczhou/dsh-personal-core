@@ -46,3 +46,6 @@ feishu-inbound/
 
 # 审计/自测输出
 plugin-mroute/devtools/out/
+
+# session_handoff 产物（会话间交接文件，transient，不入库）
+HANDOFF-*.md
