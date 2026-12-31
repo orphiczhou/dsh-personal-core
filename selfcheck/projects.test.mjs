@@ -7,6 +7,7 @@ import { ProjectStore } from '../lib/projects.js'
 import { projectsFile, readJson } from '../lib/paths.js'
 import { workspacePathOf } from '../lib/workspace-path.js'
 import { createProjectTool } from '../lib/tools/project.js'
+import { formatProjectProgressLines, staleGoalMarker, GOAL_STALE_MS } from '../lib/format.js'
 
 function tempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'personal-core-'))
@@ -179,4 +180,46 @@ test('projects: assistant_project list/purge_empty 显示 0.4 工作区主目录
   const purged = await tool.execute({ action: 'purge_empty', dry_run: true }, {})
   assert.match(String(purged), /u-ws/)
   assert.match(String(purged), new RegExp(dirU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+})
+
+test('P7.31 goal/next 字段级更新时间与「可能过期」标记', () => {
+  const home = tempHome()
+  const store = new ProjectStore(home)
+  const dir = path.join(home, 'projS')
+  fs.mkdirSync(dir, { recursive: true })
+  const { project } = store.add({ path: dir, title: 'S', goal: '旧目标', next: '旧下一步' })
+  assert.ok(project.goal_updated_at && project.next_updated_at, 'add 时记录字段级时间')
+  assert.equal(project.goal_updated_at, project.next_updated_at)
+  // 只改 next：goal 的时间不动。
+  const t1 = store.update(project.id, { next: '新下一步' })
+  assert.equal(t1.goal_updated_at, project.goal_updated_at)
+  assert.ok(Date.parse(t1.next_updated_at) >= Date.parse(project.next_updated_at))
+  // 其它字段更新不改 goal/next 时间。
+  const t2 = store.update(project.id, { short_goal: '短期', status: 'paused' })
+  assert.equal(t2.goal_updated_at, t1.goal_updated_at)
+  assert.equal(t2.next_updated_at, t1.next_updated_at)
+  // 清空 → null。
+  const t3 = store.update(project.id, { next: '' })
+  assert.equal(t3.next_updated_at, null)
+  // 旧册（没有字段级时间）读侧补 null，标记回退到项目级 updated_at。
+  const file = projectsFile(home)
+  const raw = readJson(file, { version: 1, active_project_id: null, projects: [] }).value
+  raw.projects[0] = { ...raw.projects[0], goal_updated_at: undefined, next_updated_at: undefined, updated_at: new Date(Date.now() - GOAL_STALE_MS - 1000).toISOString() }
+  fs.writeFileSync(file, JSON.stringify(raw))
+  const reloaded = new ProjectStore(home)
+  const legacy = reloaded.get(project.id)
+  assert.equal(legacy.goal_updated_at, null)
+  assert.equal(legacy.next_updated_at, null)
+  assert.match(staleGoalMarker(legacy, 'goal'), /（⚠ \d\d-\d\d 更新，可能过期）/, '回退 updated_at 判陈旧')
+  assert.equal(staleGoalMarker(legacy, 'next'), '', 'next 已清空不标')
+  const now = new Date()
+  const fresh = { goal: 'g', next: 'n', goal_updated_at: now.toISOString(), next_updated_at: now.toISOString(), updated_at: new Date(Date.now() - 30 * 86400_000).toISOString() }
+  assert.equal(staleGoalMarker(fresh, 'goal', now), '', '字段级时间新鲜时不看项目级 updated_at')
+  assert.equal(staleGoalMarker({ goal: '' , updated_at: '2020-01-01T00:00:00Z' }, 'goal', now), '', '空字段不标')
+  assert.equal(staleGoalMarker({ goal: 'g', updated_at: 'not-a-date' }, 'goal', now), '', '坏时间不标')
+  // brief/list 渲染带标记。
+  const stale = { ...fresh, next: '旧下一步', next_updated_at: new Date(Date.now() - 10 * 86400_000).toISOString() }
+  const lines = formatProjectProgressLines(stale, { now })
+  assert.match(lines[1], /下一步：旧下一步（⚠ \d\d-\d\d 更新，可能过期）/)
+  assert.doesNotMatch(lines[1], /目标：g（⚠/)
 })

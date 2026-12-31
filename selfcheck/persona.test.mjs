@@ -106,6 +106,20 @@ test('persona: focus 块无/有激活项目', () => {
   assert.equal(withActive.includes('undefined'), false)
 })
 
+test('persona: focus 块 P7.31 陈旧标记——goal/next 超 7 天未更新标「可能过期」，新鲜不标', () => {
+  const now = new Date('2026-12-31T06:00:00Z')
+  const stale = new Date('2026-12-20T00:00:00Z').toISOString()
+  const fresh = new Date('2026-12-30T00:00:00Z').toISOString()
+  const store = {
+    active: () => ({ id: 'p1', title: 'dsh-personal-core', path: 'D:\\Codes\\dsh-personal-core', goal: '解析 Proma Bot', next: '做项目动态后台统计', status: 'active', goal_updated_at: fresh, next_updated_at: stale }),
+    list: () => [],
+  }
+  const block = buildFocusBlock({ agent: { session: { header: { id: 'sess-1', cwd: CONFIG.assistant_workspace } } } }, CONFIG, store, undefined, { now: now.getTime() })
+  assert.match(block, /目标：解析 Proma Bot$/m)
+  assert.match(block, /下一步：做项目动态后台统计（⚠ 12-20 更新，可能过期）$/m)
+  assert.ok(CHIEF_STYLE_BLOCK.includes('项目的 `next` 一旦完成就改写或清空'), '回复规约要求收口时改写/清空 next')
+})
+
 test('persona: focus 块 P7.28 治理——在途派活来自回执账本、项目动态只列近 1 小时、总长 ≤1000、路由说明移入回复规约', () => {
   const home = tempHome()
   const projects = new ProjectStore(home)

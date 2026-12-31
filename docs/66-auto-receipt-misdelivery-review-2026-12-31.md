@@ -1,6 +1,6 @@
 # 66 · 参谋长「注意力错发」复盘 · 异模型团队论证 · P0/P1/P2 改进清单（2026-12-31）
 
-> 取证/修复/汇总：dsh-personal-core 根会话 session-ecd86554（zai-coding-cn/glm-5.4 high）｜时间：2026-12-31 10:00–13:35 (Asia/Shanghai)｜工作树 0.9.49-p7.30（未 commit；0.9.47/0.9.48/0.9.49 均已重载）
+> 取证/修复/汇总：dsh-personal-core 根会话 session-ecd86554（zai-coding-cn/glm-5.4 high）｜时间：2026-12-31 10:00–15:10 (Asia/Shanghai)｜工作树 0.9.50-p7.31（已重载；0.9.47–0.9.50 已推送 origin/main）
 > 配套：`docs/66-team/evidence-pack.md`（证据包）、`docs/66-team/glm-5.4-mechanism.md`、`docs/66-team/glm-5.3-flash-context.md`、`docs/66-team/glm-5.3-redteam.md`（三份独立报告，成员互不可见）
 
 ## 0. 结论先行
@@ -57,6 +57,14 @@
 - **在途派活龄桶粗粒度化**：≤5m / ≤30m / ≤2h 三档，取代分钟级年龄（分钟级会让聚焦块每分钟变文本、每步重注入）。
 - 验证：check 0；selfcheck **411/411**（新增混合回合 1 条、扩展 dialog×receipts / session-routing 用例）；parity 全绿；版本 0.9.49-p7.30；13:3x 重载 applied，chief 无新 `model/selection` 事件。
 - 行为变化提示：习惯不传 `kind` 的调用从此**不再登记回执**——参谋长的派活若漏传 `kind=dispatch` 会丢自动回执（返回体会提示）。观察指标：journal 里 `assistant_session_send` 的 kind 分布、`receipt.state=none` 且文本像派活的比例。
+
+### 2.3 追加：0.9.50-p7.31 goal/next 陈旧标记（15:0x，已重载）
+
+- 动机（反面证据）：重载后 chief 的聚焦块（turn 175，497 字，较旧格式 −89%）里「下一步：做项目动态后台统计」仍是 12-27 的旧任务（P7.23，12-29 已完成）——外部记忆（项目册）未被维护，机制每轮把过期下一步推给参谋长。27 个项目只有 3 个有 short_goal。
+- 改动：`ProjectStore.add/update` 为 goal/next 各记 `goal_updated_at`/`next_updated_at`（只在该字段被改写时刷新；清空为 null；旧册读侧补 null）；`staleGoalMarker()`（>7 天，旧册回退项目级 `updated_at`）接入 brief/list 的「目标/下一步」行与聚焦块；回复规约新增「next 完成后改写或清空」。
+- 验证：check 0；selfcheck **413/413**（+2）；parity 全绿；重载 applied，chief 无 `model/selection` 事件。
+- 已知局限：当前激活项目的 goal/next 是旧册（无字段级时间），回退用的 `updated_at` 因今天的根会话换绑而很新，所以**这一次不会被标记**；参谋长（或用户）改写一次 `next` 后即进入正常跟踪。效果观察指标：journal 聚焦块中出现「可能过期」的次数应先升后降；brief/list 中 stale next 的项目数。
+- 「注意力/记忆有效性」评估结论（15:00）：机制噪声与模型重置有 live 证据地消除；注意力作为行为指标需一周对照（重复派活、漏跟进在途、每回合工具调用数、主观打分）；记忆有效性本轮零改动，不改口。
 - **未做/需用户拍板**：① 重载时机——重载曾与 chief 模型 selection 回到 opencode 同秒（docs/65 §6.4），本轮未执行任何重载；建议在 chief 空闲、当前模型已发出过一次请求后重载。② 工具契约变更（`assistant_session_send` 增 `kind: dispatch|report`、`auto_receipt_enabled` 开关、marker 带 requestId）见 §4。
 
 ## 3. 异模型团队论证汇总

@@ -45,6 +45,27 @@ function childSessionLabel(entry) {
 
 /** 项目短期目标超过此时长未更新即在显示上标 stale（P7.23）。 */
 export const SHORT_GOAL_STALE_MS = 24 * 60 * 60 * 1000
+/** 项目 goal/next 超过此时长未更新即标「可能过期」（P7.31：聚焦块每轮推送的「下一步」曾是四天前已完成的任务）。 */
+export const GOAL_STALE_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * goal/next 的陈旧标记：优先字段级 `goal_updated_at`/`next_updated_at`，旧册回退项目级 `updated_at`；
+ * 没有可用时间（字段为空或时间不可解析）返回 ''。`field` ∈ {'goal','next'}。
+ */
+export function staleGoalMarker(project, field, now = new Date()) {
+  if (!project || typeof project !== 'object') return ''
+  const value = typeof project[field] === 'string' ? project[field].trim() : ''
+  if (value === '') return ''
+  const own = project[`${field}_updated_at`]
+  const raw = typeof own === 'string' && own.trim() !== '' ? own : project.updated_at
+  if (typeof raw !== 'string' || raw.trim() === '') return ''
+  const ms = Date.parse(raw.trim())
+  if (!Number.isFinite(ms)) return ''
+  const base = now instanceof Date ? now.getTime() : typeof now === 'number' ? now : Date.now()
+  if (!Number.isFinite(base) || base - ms <= GOAL_STALE_MS) return ''
+  const date = new Date(ms)
+  return `（⚠ ${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} 更新，可能过期）`
+}
 
 /**
  * P0-3 项目级进度块的纯函数渲染（assistant_project list 与 assistant_brief 共用）。
@@ -112,7 +133,7 @@ export function formatProjectProgressLines(project, options = {}) {
     : `${shortGoal}${shortGoalStale ? '（⚠ stale >24h，请重填）' : ''}`
   return [
     `${active ? '★ ' : '  '}${title}（${projectPath}）[${status}]｜${rootPart}｜${childrenCountText}`,
-    `  短期目标：${shortGoalText}｜目标：${goal}｜下一步：${next}`,
+    `  短期目标：${shortGoalText}｜目标：${goal}${staleGoalMarker(project, 'goal', now)}｜下一步：${next}${staleGoalMarker(project, 'next', now)}`,
     `  根会话链：${chainText}｜子会话：${childrenText}｜${formatActivitySummary(project.activity, now)}`,
   ]
 }
