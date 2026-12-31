@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { ProjectStore } from '../lib/projects.js'
 import { projectsFile, readJson } from '../lib/paths.js'
+import { workspacePathOf } from '../lib/workspace-path.js'
+import { createProjectTool } from '../lib/tools/project.js'
 
 function tempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'personal-core-'))
@@ -108,4 +110,73 @@ test('projects: mergeWorkspaces 合并与未登记标记', () => {
   assert.equal(uRow.project, undefined)
   const missingRow = rows.find((r) => r.missing === true)
   assert.ok(!missingRow, '册内项目都有工作区行时无 missing 行')
+})
+
+test('projects: DSH 0.4 Workspace（无 path）经默认环境解析主目录', () => {
+  const home = tempHome()
+  const store = new ProjectStore(home)
+  const dirA = path.join(home, 'a')
+  const dirU = path.join(home, 'unregistered')
+  fs.mkdirSync(dirA, { recursive: true })
+  fs.mkdirSync(dirU, { recursive: true })
+  store.add({ path: dirA })
+  const registry = {
+    environments: {
+      mainDirectory(id) {
+        if (id === 'env-a') return dirA
+        if (id === 'env-u') return dirU
+        throw new Error(`unknown environment ${id}`)
+      },
+    },
+  }
+  const workspaces = [
+    { id: 'ws-a', title: 'a-ws', defaultEnvironmentId: 'env-a', sessionIds: [] },
+    { id: 'ws-u', title: 'u-ws', defaultEnvironmentId: 'env-u', sessionIds: [] },
+  ]
+  assert.equal(workspacePathOf(registry, workspaces[0]), dirA)
+  assert.equal(workspacePathOf(registry, { defaultEnvironmentId: 'missing' }), '', '环境缺失且无旧 path 时返回空串')
+  assert.equal(workspacePathOf(undefined, { path: dirA }), dirA, '旧形状 path 兜底')
+  const rows = store.mergeWorkspaces(workspaces, registry)
+  assert.equal(rows.find((r) => r.workspace?.id === 'ws-a')?.registered, true)
+  const uRow = rows.find((r) => r.workspace?.id === 'ws-u')
+  assert.equal(uRow?.registered, false)
+  assert.equal(uRow?.project, undefined)
+})
+
+test('projects: assistant_project list/purge_empty 显示 0.4 工作区主目录', async () => {
+  const home = tempHome()
+  const store = new ProjectStore(home)
+  const dirA = path.join(home, 'a')
+  const dirU = path.join(home, 'u')
+  fs.mkdirSync(dirA, { recursive: true })
+  fs.mkdirSync(dirU, { recursive: true })
+  store.add({ path: dirA })
+  const registry = {
+    list() {
+      return [
+        { id: 'ws-a', title: 'a-ws', defaultEnvironmentId: 'env-a', sessionIds: ['session-1'] },
+        { id: 'ws-u', title: 'u-ws', defaultEnvironmentId: 'env-u', sessionIds: [] },
+      ]
+    },
+    environments: {
+      mainDirectory(id) {
+        if (id === 'env-a') return dirA
+        if (id === 'env-u') return dirU
+        throw new Error(`unknown environment ${id}`)
+      },
+    },
+    delete() {
+      throw new Error('dry_run 不应调用 delete')
+    },
+  }
+  const tool = createProjectTool({
+    ctx: { workspaceRegistry: registry, logger: { warn() {} } },
+    config: {},
+    projects: store,
+  })
+  const listed = await tool.execute({ action: 'list' }, {})
+  assert.match(String(listed), new RegExp(`\\[未登记\\] u-ws（${dirU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}）`))
+  const purged = await tool.execute({ action: 'purge_empty', dry_run: true }, {})
+  assert.match(String(purged), /u-ws/)
+  assert.match(String(purged), new RegExp(dirU.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 })

@@ -112,9 +112,10 @@ test('接线：Enter 提交前消费 insert-only 窗口', () => {
   assert.match(shellSource, /if \(insertOnly\.swallow\)[\s\S]{0,200}?preventDefault\(\)/)
 })
 
-test('接线：mic 尺寸由 JS 量 prompt 高度写入 --voice-size', () => {
+test('接线：mic 尺寸由 JS 量 prompt 高度，但以 COMPOSER_MIN_PX 封顶（多行输入不放大按钮/挤压输入）', () => {
   const sync = extractBlock(shellSource, 'function syncVoiceSize() {', '\n  function ')
   assert.match(sync, /prompt\.getBoundingClientRect\(\)\.height/)
+  assert.match(sync, /Math\.min\(measured, COMPOSER_MIN_PX\)/)
   assert.match(sync, /setProperty\('--voice-size'/)
   const composer = extractBlock(shellSource, 'function syncComposerHeight() {', '\n  function ')
   assert.match(composer, /syncVoiceSize\(\)/)

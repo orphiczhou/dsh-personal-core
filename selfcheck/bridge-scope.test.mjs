@@ -4,6 +4,7 @@ import {
   isChiefPresetAgent,
   isAssistantRegion,
   isRootAgent,
+  canUseBridgeTools,
 } from '../lib/assistant-scope.js'
 import { buildSendText } from '../lib/tools/dialog.js'
 
@@ -50,6 +51,25 @@ test('isRootAgent: 第一层会话（无 parentSession）才算 root', () => {
   assert.equal(isRootAgent(agentWith({ cwd: 'D:\\other' })), true, 'root 判定不限工作区')
   assert.equal(isRootAgent(agentWith({})), true, '无 cwd 也可以是 root')
   assert.equal(isRootAgent(undefined), false)
+})
+
+test('canUseBridgeTools: 跨会话桥只对第一层（root）开放，chief 子会话也不放行', () => {
+  assert.equal(
+    canUseBridgeTools(agentWith({ cwd: 'D:\\Codes\\DSH小插件', preset: 'chief', parentSession: 'session-parent' })),
+    false,
+    'child+chief：有 parentSession 的 chief 子会话不给桥工具',
+  )
+  assert.equal(
+    canUseBridgeTools(agentWith({ cwd: 'D:\\Codes\\DSH小插件', preset: 'chief' })),
+    true,
+    'root+chief：第一层 chief 会话可用桥工具',
+  )
+  assert.equal(
+    canUseBridgeTools(agentWith({ cwd: 'D:\\other', preset: 'default' })),
+    true,
+    'root 非 chief：第一层非 chief 会话也可用桥工具',
+  )
+  assert.equal(canUseBridgeTools(agentWith({ cwd: 'D:\\other' })), true, 'root 且无 preset 也可用桥工具')
 })
 
 test('buildSendText 按角色写标记行（指挥官来源不冒充参谋长）', () => {

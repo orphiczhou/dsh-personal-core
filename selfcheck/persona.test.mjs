@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { ensurePersonaFiles, setPersonaReadonly, readPersona, buildIdentityBlock, buildFocusBlock, buildMemoryBlock, buildOperatingBlock } from '../lib/persona.js'
+import { ensurePersonaFiles, setPersonaReadonly, readPersona, buildIdentityBlock, buildFocusBlock, buildMemoryBlock, buildOperatingBlock, inflightDispatchLine, projectActivityLine, FOCUS_BLOCK_MAX_CHARS, CHIEF_STYLE_BLOCK } from '../lib/persona.js'
 import { createBriefTool } from '../lib/tools/brief.js'
+import { createReceiptTracker } from '../lib/tools/receipts.js'
 import { ProjectStore } from '../lib/projects.js'
 import { MemoryStore } from '../lib/memory.js'
 import { personaDir } from '../lib/paths.js'
@@ -100,6 +101,61 @@ test('persona: focus 块无/有激活项目', () => {
   assert.ok(withActive.includes('## 当前聚焦'))
   assert.ok(withActive.includes('完成P0'))
   assert.ok(withActive.includes('写selfcheck'))
+  // 回归（2026-12-31）：项目册字段是 title，不是 name；曾长期注入「激活项目：undefined」。
+  assert.ok(withActive.includes(`激活项目：p（${dir}）`), withActive)
+  assert.equal(withActive.includes('undefined'), false)
+})
+
+test('persona: focus 块 P7.28 治理——在途派活来自回执账本、项目动态只列近 1 小时、总长 ≤1000、路由说明移入回复规约', () => {
+  const home = tempHome()
+  const projects = new ProjectStore(home)
+  const ctxAssistant = contextWithCwd(CONFIG.assistant_workspace)
+  const now = Date.now()
+  // 在途派活：当前会话 sess-1 派出的 pending（另一会话派出的不显示）。
+  let clock = now - 10 * 60_000
+  const receipts = createReceiptTracker({ now: () => clock })
+  receipts.record({ sourceSessionId: 'sess-1', targetSessionId: 'session-aaaaaaaa-1', targetTitle: 'pc 根会话', requestId: 'r1' })
+  receipts.record({ sourceSessionId: 'sess-1', targetSessionId: 'session-bbbbbbbb-2', requestId: 'r2' })
+  receipts.record({ sourceSessionId: 'sess-other', targetSessionId: 'session-cccccccc-3', requestId: 'r3' })
+  clock = now
+  // 项目动态：一个 30 分钟前有动态（近 1 小时），一个 3 分钟前（正在活跃，排前），一个 2 小时前（不列），一个未统计（不列）。
+  for (const [title, minutesAgo] of [['热项目', 30], ['冷项目', 120], ['无统计', null], ['更热项目', 3]]) {
+    const dir = path.join(home, title)
+    fs.mkdirSync(dir, { recursive: true })
+    const added = projects.add({ path: dir, title, goal: 'g', next: 'n' })
+    if (minutesAgo !== null) {
+      projects.setActivity(added.project.id, {
+        last_activity_at: new Date(now - minutesAgo * 60_000).toISOString(),
+        recent_session: { id: 'session-x', title: `${title}根会话` },
+        dirty: true,
+      })
+    }
+  }
+  const block = buildFocusBlock(ctxAssistant, CONFIG, projects, undefined, { receipts, now })
+  // 首个登记的项目自动成为激活项目（册为空时的既有行为）。
+  assert.match(block, /激活项目：热项目（/)
+  assert.match(block, /在途派活 2：pc 根会话（等开工 ≤30m）、bbbbbbbb（等开工 ≤30m）/)
+  assert.equal(block.includes('cccccccc'), false, '别的会话派的不算本会话在途')
+  assert.match(block, /项目动态：更热项目（正在活跃「更热项目根会话」 · 未提交改动）、热项目（近 1 小时有动态「热项目根会话」 · 未提交改动）；明细用 assistant_brief/)
+  assert.equal(block.includes('冷项目'), false)
+  assert.equal(block.includes('无统计'), false)
+  assert.equal(block.includes('路由：'), false, '固定路由说明不再每步重注入')
+  assert.ok(CHIEF_STYLE_BLOCK.includes('参谋长自己的子会话只接一次性只读/红队/简报'), '路由规则移入回复规约（单次注入）')
+  assert.ok(Array.from(block).length <= FOCUS_BLOCK_MAX_CHARS)
+  // 已显式回复的 pending 不再算在途。
+  receipts.noteReply({ targetSessionId: 'session-aaaaaaaa-1', sourceSessionId: 'sess-1' })
+  assert.match(inflightDispatchLine(receipts, 'sess-1', now), /^在途派活 1：bbbbbbbb（等开工 ≤30m）$/)
+  // 龄桶粗粒度（≤5m/≤30m/≤2h）：分钟级变化不会触发聚焦块每步重注入（异族评审）。
+  assert.equal(inflightDispatchLine(receipts, 'sess-1', now + 60_000), inflightDispatchLine(receipts, 'sess-1', now))
+  assert.match(inflightDispatchLine(receipts, 'sess-1', now + 90 * 60_000), /≤2h/)
+  assert.equal(inflightDispatchLine(receipts, 'sess-none', now), '')
+  assert.equal(projectActivityLine(projects, now + 2 * 60 * 60_000), '', '两小时后热项目也退出一小时窗')
+  // 预算：超长时先丢项目动态行，再硬截断。
+  const many = new ProjectStore(tempHome())
+  for (let i = 0; i < 6; i += 1) many.setActivity(many.add({ path: path.join(home, `p${i}`), title: `项目${i}`, goal: 'g', next: 'n' }).project.id, { last_activity_at: new Date(now).toISOString(), recent_session: { title: `会话${i}` } })
+  const big = buildFocusBlock({ agent: { session: { header: { id: 'sess-1', cwd: CONFIG.assistant_workspace } } } }, CONFIG, many, undefined, { receipts, now })
+  assert.ok(Array.from(big).length <= FOCUS_BLOCK_MAX_CHARS)
+  assert.match(big, /项目动态：项目0（正在活跃「会话0」）、项目1（正在活跃「会话1」）、项目2（正在活跃「会话2」） …共 6 个/)
 })
 
 test('persona: 记忆块含 verified 记忆且会话内缓存命中', () => {

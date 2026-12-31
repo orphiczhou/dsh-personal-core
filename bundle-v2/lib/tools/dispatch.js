@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomName, errorMessage } from '../format.js'
 import { readConfigValue } from '../config-value.js'
+import { isRootAgent } from '../assistant-scope.js'
 
 export const EFFORTS = ['off', 'low', 'high', 'max']
 export const MAX_PROMPT_CHARS = 20000
@@ -26,6 +27,7 @@ export const MAX_DEPTH_CAP = 3
 export const DEFAULT_TIMEOUT_SEC = 900
 export const MAX_TIMEOUT_SEC = 3600
 export const MIN_TIMEOUT_SEC = 60
+export const DISPATCH_PURPOSES = ['readonly', 'audit', 'redteam', 'briefing', 'project_work']
 
 const NAME_RE = /^[a-z0-9-]{1,32}$/
 const isWin = process.platform === 'win32'
@@ -187,12 +189,23 @@ export function validateDispatchArgs(args, options = {}) {
     }
   }
 
+  let purpose
+  if (raw.purpose !== undefined && raw.purpose !== null) {
+    if (typeof raw.purpose !== 'string') fail('E_PARAM', 'purpose 必须是字符串', '可选：readonly/audit/redteam/briefing/project_work')
+    purpose = raw.purpose.trim()
+    if (purpose === '') purpose = undefined
+    if (purpose !== undefined && !DISPATCH_PURPOSES.includes(purpose)) {
+      fail('E_PARAM', `purpose 非法：${purpose}（只允许 ${DISPATCH_PURPOSES.join('|')}）`, '项目内实现/修复/调研不属于本工具；一次性只读/红队/简报可传 readonly|audit|redteam|briefing')
+    }
+  }
+
   return {
     prompt: typeof prompt === 'string' ? prompt : undefined,
     description,
     provider,
     model,
     reasoningEffort,
+    purpose,
     cwd,
     outputSchema,
     maxDepth,
@@ -281,6 +294,132 @@ export function withinRoot(candidate, root) {
 }
 
 /**
+ * P0-1 路由守卫：参谋长工作区里派给参谋长子会话的任务，若落在登记项目目录内
+ * 且属于实现/修复/调研，一律拒绝并指回该项目工作区根会话。
+ * - 非参谋长工作区调用者不拦（项目根会话自己派 worker 合法）；
+ * - purpose=readonly/audit/redteam/briefing 显式放行（一次性只读/红队/简报）；
+ * - assistant_run 即便没写实现类字眼，只要从参谋长工作区、目标在项目内，也默认拦
+ *   （它的语义就是项目执行子会话，项目实现应走根会话）。
+ */
+export function isAssistantWorkspaceAgent(agent, config) {
+  const cwd = agent?.session?.header?.cwd
+  if (typeof cwd !== 'string' || cwd.trim() === '') return false
+  try {
+    return samePath(canonicalPath(cwd), canonicalPath(assistantWorkspace(config)))
+  } catch {
+    return false
+  }
+}
+
+export function findProjectForCwd(projects, cwd) {
+  if (typeof cwd !== 'string' || cwd.trim() === '') return undefined
+  let list
+  try {
+    list = projects?.list?.()
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(list)) return undefined
+  let real
+  try {
+    real = canonicalPath(cwd)
+  } catch {
+    return undefined
+  }
+  for (const project of list) {
+    if (typeof project?.path !== 'string' || project.path.trim() === '') continue
+    try {
+      if (withinRoot(real, canonicalPath(project.path))) return project
+    } catch {
+      // 单个项目路径坏掉不阻断其他项目。
+    }
+  }
+  return undefined
+}
+
+function normalizeRouteText(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\\/g, '/')
+}
+
+/** 从任务文本里识别登记的绝对项目路径（防 dispatch 不传 cwd 且无激活项目时绕过）。 */
+function findProjectInTaskText(projects, task) {
+  const text = normalizeRouteText(task)
+  if (text === '') return undefined
+  let list
+  try {
+    list = projects?.list?.()
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(list)) return undefined
+  for (const project of list) {
+    const raw = typeof project?.path === 'string' ? project.path.trim() : ''
+    if (!raw) continue
+    const candidates = new Set([normalizeRouteText(raw)])
+    try { candidates.add(normalizeRouteText(canonicalPath(raw))) } catch { /* 路径坏掉只跳过该候选 */ }
+    for (const candidate of candidates) {
+      if (candidate !== '' && text.includes(candidate)) return project
+    }
+  }
+  return undefined
+}
+
+/**
+ * P0-1 路由守卫（P0 复核加强版）：参谋长工作区 → 登记项目 的派活必须显式声明
+ * 一次性用途（readonly|audit|redteam|briefing）；否则一律 E_ROUTE 并指回项目根会话。
+ * - 目标识别不只依赖最终 cwd：同时检查 fallbackCwd 与任务文本中的项目绝对路径，
+ *   避免 assistant_run 传 cwd=参谋长工作区、或 dispatch 无 cwd/无激活项目时绕过；
+ * - 不再依赖中英文关键词猜测（旧实现漏拦/误拦并存）；purpose 是显式责任声明；
+ * - 非参谋长工作区调用者（如项目根会话自己派 worker）不拦。
+ */
+export function assertChiefProjectRoute({
+  config,
+  projects,
+  agent,
+  cwd,
+  fallbackCwd,
+  task,
+  purpose,
+  toolName = 'assistant_dispatch',
+}) {
+  if (!isAssistantWorkspaceAgent(agent, config)) return
+  const declaredPurpose = typeof purpose === 'string' ? purpose.trim() : ''
+  if (declaredPurpose === 'readonly' || declaredPurpose === 'audit' || declaredPurpose === 'redteam' || declaredPurpose === 'briefing') return
+  // 决策不依赖目标目录/关键词：参谋长工作区里的 dispatch/run 一律要显式声明一次性用途。
+  // project 只用于把提示写得更准确（能识别时直接给根会话 id）。
+  const project =
+    findProjectForCwd(projects, cwd) ||
+    findProjectForCwd(projects, fallbackCwd) ||
+    findProjectInTaskText(projects, task)
+  const tool = toolName || 'assistant_dispatch'
+  const rootId = typeof project?.active_root_session_id === 'string' ? project.active_root_session_id : ''
+  const title = project?.title || project?.name || project?.id || ''
+  const projectHint = project
+    ? (rootId
+        ? `项目「${title}」请用 assistant_session_send(session_id="${rootId}", text=...) 派给根会话；`
+        : `项目「${title}」尚无 active_root_session_id；请先在该项目工作区打开/登记根会话，再用 assistant_session_send 派活；`)
+    : ''
+  const purposeHint = '只有一次性只读/红队/简报可显式传 purpose=readonly|audit|redteam|briefing；project_work 或未声明 purpose 会被拒绝'
+  if (!isRootAgent(agent)) {
+    fail(
+      'E_ROUTE',
+      `路由错位：子会话不能从参谋长工作区用 ${tool} 派活；${tool} 的参谋长路由守卫只允许参谋长根会话做一次性声明式派活`,
+      '请把需求/证据回报父会话参谋长，由参谋长对项目根会话 assistant_session_send 派活',
+    )
+  }
+  fail(
+    'E_ROUTE',
+    `路由错位：参谋长工作区不能用 ${tool} 派子会话执行项目任务；本工具只接受一次性只读/红队/简报`,
+    `${projectHint}${purposeHint}`,
+  )
+}
+
+/**
  * cwd 校验（有 IO，必须在参数/配置校验之后）。
  * 允许根：配置 allow_cwd_roots 非空时仅这些根 + fallback + extraRoots；
  * 为空时 = 参谋长工作区 + 全部项目路径 + fallback + extraRoots。
@@ -349,6 +488,7 @@ export async function startChild({
   applyDefaults = true,
   fallbackCwd,
   extraRoots = [],
+  toolName = 'assistant_dispatch',
 }) {
   const subagents = ctx?.subagents
   if (!subagents || typeof subagents.startActivation !== 'function') {
@@ -362,6 +502,16 @@ export async function startChild({
   const cfg = readDispatchConfig(config)
   const route = resolveRoute(spec, cfg, { applyDefaults })
   const cwd = await resolveChildCwd(spec.cwd, { config, projects, fallbackCwd, extraRoots })
+  assertChiefProjectRoute({
+    config,
+    projects,
+    agent: parent,
+    cwd,
+    fallbackCwd,
+    task: prompt,
+    purpose: spec.purpose,
+    toolName,
+  })
   const maxDepth = spec.maxDepth ?? cfg.max_depth
   const timeoutSec = spec.timeoutSec ?? cfg.timeout_sec
   const childName = name || spec.name || randomName()
@@ -454,6 +604,7 @@ export function createDispatchTool({ ctx, config, projects }) {
         max_depth: { type: 'number', description: '子会话深度上限 1..3（默认 dispatch.max_depth）' },
         timeout_sec: { type: 'number', description: '超时秒数 60..3600（默认 dispatch.timeout_sec；到点尽力 dispose）' },
         name: { type: 'string', description: '子会话名（可选，1-32 位小写字母/数字/连字符，字母开头）' },
+        purpose: { type: 'string', description: '路由目的：从参谋长工作区派到登记项目时必须显式传 readonly|audit|redteam|briefing（一次性只读/红队/简报）；缺省或 project_work 会被 E_ROUTE 拒绝并指回该项目工作区根会话。项目内实现/修复/调研请改用 assistant_session_send。' },
       },
       required: ['prompt'],
     },
@@ -483,6 +634,7 @@ export function createDispatchTool({ ctx, config, projects }) {
         name: spec.name,
         applyDefaults: true,
         fallbackCwd,
+        toolName: 'assistant_dispatch',
       })
       const childName = result.activation?.name || spec.name || ''
       return {

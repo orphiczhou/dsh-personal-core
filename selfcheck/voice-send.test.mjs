@@ -178,12 +178,37 @@ test('停止等待可被取消：切会话 / 关面板后不再提交', async ()
   assert.equal(submits, 0)
 })
 
-test('接线：helper 只在 Alt 松开边沿发 alt-down，按下边沿不再发事件', () => {
+test('接线：折叠球 Alt 按下沿立即切换；展开面板仍只在 Alt 松开轻点发 alt-down', () => {
   assert.match(mainSource, /import \{ createTapDetector \} from "\.\.\/\.\.\/\.\.\/lib\/voice\/voice-gesture\.js"/)
   assert.match(mainSource, /const altTap = createTapDetector\(\{ maxTapMs: 500 \}\)/)
-  assert.match(mainSource, /if \(alt && !altDown\) altTap\.press/)
-  assert.match(mainSource, /if \(!alt && altDown\) \{[\s\S]{0,240}?altTap\.release\([\s\S]{0,240}?key: "alt", down: true/)
+  assert.match(mainSource, /if \(alt && !altDown\) \{[\s\S]{0,260}?if \(collapsedAlt\) \{[\s\S]{0,260}?key: "alt", down: true[\s\S]{0,120}?\} else \{[\s\S]{0,80}?altTap\.press/)
+  assert.match(mainSource, /if \(!alt && altDown && !collapsedAlt\) \{[\s\S]{0,240}?altTap\.release\([\s\S]{0,240}?key: "alt", down: true/)
+  assert.match(mainSource, /\}, 15\);/)
   assert.doesNotMatch(mainSource, /key: "alt",\s*down: alt/)
+})
+
+test('接线：右 Ctrl 微信注入保持独立全局按住；语音对话只用独立可空热键，启动时先把 helper 带到前台', () => {
+  // 右 Ctrl 不再被 helper 焦点/展开状态门控；否则新语音对话让 helper 失焦后，按住右 Ctrl 不产生事件。
+  assert.match(mainSource, /const control = \(controlState & 32768\) !== 0 \|\| \(controlState & 1\) !== 0;/)
+  assert.doesNotMatch(mainSource, /const control = focused &&/)
+  assert.ok(!mainSource.includes('if (!focused && controlDown)'))
+  const pollStart = mainSource.indexOf('async function startVoiceHotkeyPolling() {')
+  const pollEnd = mainSource.indexOf('\n}\nlet voiceChatConfigTimer', pollStart)
+  const poll = mainSource.slice(pollStart, pollEnd)
+  const ctrlAt = poll.indexOf('const controlState = Number(GetAsyncKeyState(VK_RCONTROL));')
+  const altFocusGateAt = poll.indexOf('if (!focused && !collapsedAlt) {')
+  assert.ok(ctrlAt > 0 && altFocusGateAt > ctrlAt, '右 Ctrl 在 Alt 焦点分支之前独立轮询')
+  assert.ok(poll.includes('win.webContents.send("orb:voice-hotkey", {\n\t\t\t\t\tkey: "control",\n\t\t\t\t\tdown: control\n\t\t\t\t});'))
+  // 语音对话热键由独立 accelerator 注册/注销，可留空；不消费右 Ctrl 的 GetAsyncKeyState 路径。
+  assert.ok(mainSource.includes('globalShortcut.register(next, () => {'))
+  assert.ok(mainSource.includes('if (next === "") return;'))
+  assert.ok(mainSource.includes('win.webContents.send("orb:voice-chat-toggle", "global-shortcut")'))
+  // 全局右 Ctrl 从非前台 helper 启动时必须把 helper 带到前台，WeChat 才会把听写文字写进 composer。
+  const startAt = mainSource.indexOf('ipcMain.handle("orb:voice-http-start"')
+  const stopAt = mainSource.indexOf('ipcMain.handle("orb:voice-http-stop"', startAt)
+  const startHandler = mainSource.slice(startAt, stopAt)
+  assert.ok(startHandler.includes('win.show();'))
+  assert.ok(startHandler.indexOf('win.focus();') < startHandler.indexOf('return callVoiceRoute("start");'))
 })
 
 test('接线：start 先展开并聚焦输入框，再用超时包住 host 请求', () => {

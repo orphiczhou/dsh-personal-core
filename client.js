@@ -60,6 +60,81 @@ window.__ModuleLoader__.load({
       max_recall: { min: 1, max: 20 },
     })
 
+    // ── 豆包语音对话（A 方案）：Config 只存非秘密参数；真值只写 DSH credentials ──
+    const VOICE_CHAT_DEFAULTS = Object.freeze({
+      enabled: false,
+      auth_mode: 'legacy',
+      asr_app_id: '',
+      tts_app_id: '',
+      asr_resource_id: 'volc.seedasr.sauc.duration',
+      tts_enabled: true,
+      tts_resource_id: 'seed-tts-2.0',
+      tts_voice: 'zh_female_vv_uranus_bigtts',
+      hotkey: 'CommandOrControl+Alt+V',
+      wake_thresholds: Object.freeze({ canmou: 0.12, dafeiyu: 0.10, goutou: 0.26 }),
+      merge_enabled: true,
+      merge_quiet_ms: 1000,
+      merge_max_ms: 9000,
+      merge_max_chars: 600,
+    })
+    const VOICE_MERGE_LIMITS = Object.freeze({
+      merge_quiet_ms: Object.freeze({ min: 300, max: 5000 }),
+      merge_max_ms: Object.freeze({ min: 2000, max: 30000 }),
+      merge_max_chars: Object.freeze({ min: 50, max: 5000 }),
+    })
+    const VOICE_CHAT_CREDENTIALS = Object.freeze({
+      apiKey: 'DOUBAO_SPEECH_API_KEY',
+      asrAccessKey: 'DOUBAO_SPEECH_ASR_ACCESS_KEY',
+      ttsAccessKey: 'DOUBAO_SPEECH_TTS_ACCESS_KEY',
+    })
+    const WAKE_THRESHOLD_RANGE = Object.freeze({ min: 0.05, max: 0.9, step: 0.01 })
+    const WAKE_WORD_CONTROLS = Object.freeze([
+      { key: 'dafeiyu', word: '大肥鱼', hint: '短词，建议比另外两个更低' },
+      { key: 'canmou', word: '参谋长', hint: '三音节，适中' },
+      { key: 'goutou', word: '狗头参谋', hint: '四音节，太灵敏可调高' },
+    ])
+    const KWS_TEST_URL = '/.dsh-orb/voice-chat/kws-test'
+
+    function clampWakeThreshold(value, fallback) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+      return Math.round(Math.min(WAKE_THRESHOLD_RANGE.max, Math.max(WAKE_THRESHOLD_RANGE.min, value)) * 100) / 100
+    }
+
+    function clampVoiceMergeInt(value, fallback, limits) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+      return Math.round(Math.min(limits.max, Math.max(limits.min, value)))
+    }
+
+    function normalizeVoiceChat(value) {
+      const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+      const clean = (v, max = 120) => typeof v === 'string' ? v.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max) : ''
+      const wt = src.wake_thresholds && typeof src.wake_thresholds === 'object' && !Array.isArray(src.wake_thresholds) ? src.wake_thresholds : {}
+      const mergeQuiet = clampVoiceMergeInt(src.merge_quiet_ms, VOICE_CHAT_DEFAULTS.merge_quiet_ms, VOICE_MERGE_LIMITS.merge_quiet_ms)
+      let mergeMax = clampVoiceMergeInt(src.merge_max_ms, VOICE_CHAT_DEFAULTS.merge_max_ms, VOICE_MERGE_LIMITS.merge_max_ms)
+      if (mergeMax < mergeQuiet) mergeMax = mergeQuiet
+      return {
+        enabled: src.enabled === true,
+        auth_mode: src.auth_mode === 'api_key' ? 'api_key' : 'legacy',
+        asr_app_id: clean(src.asr_app_id, 24).replace(/\D/g, ''),
+        tts_app_id: clean(src.tts_app_id, 24).replace(/\D/g, ''),
+        asr_resource_id: src.asr_resource_id === 'volc.seedasr.sauc.concurrent'
+          ? 'volc.seedasr.sauc.concurrent' : 'volc.seedasr.sauc.duration',
+        tts_enabled: src.tts_enabled !== false,
+        tts_resource_id: 'seed-tts-2.0',
+        tts_voice: clean(src.tts_voice, 100) || VOICE_CHAT_DEFAULTS.tts_voice,
+        hotkey: src.hotkey === undefined ? VOICE_CHAT_DEFAULTS.hotkey : clean(src.hotkey, 80),
+        wake_thresholds: {
+          canmou: clampWakeThreshold(wt.canmou, VOICE_CHAT_DEFAULTS.wake_thresholds.canmou),
+          dafeiyu: clampWakeThreshold(wt.dafeiyu, VOICE_CHAT_DEFAULTS.wake_thresholds.dafeiyu),
+          goutou: clampWakeThreshold(wt.goutou, VOICE_CHAT_DEFAULTS.wake_thresholds.goutou),
+        },
+        merge_enabled: src.merge_enabled !== false,
+        merge_quiet_ms: mergeQuiet,
+        merge_max_ms: mergeMax,
+        merge_max_chars: clampVoiceMergeInt(src.merge_max_chars, VOICE_CHAT_DEFAULTS.merge_max_chars, VOICE_MERGE_LIMITS.merge_max_chars),
+      }
+    }
+
     /** 工具开关目录：与 index.js 的注册表同名；勾选=可见/可用，取消=不注册。 */
     const TOOL_CATALOG = Object.freeze([
       { id: 'assistant_project', label: '项目册', hint: '登记项目路径与说明' },
@@ -223,6 +298,7 @@ window.__ModuleLoader__.load({
         lan_timeout_ms: toNumber(value.lan?.timeout_ms, DEFAULTS.lan_timeout_ms),
         lan_write_timeout_ms: toNumber(value.lan?.write_timeout_ms, DEFAULTS.lan_write_timeout_ms),
         allow_exec: value.allow_exec === true,
+        voice_chat: normalizeVoiceChat(value.voice_chat),
       }
     }
 
@@ -262,6 +338,7 @@ window.__ModuleLoader__.load({
             write_timeout_ms: Math.trunc(form.lan_write_timeout_ms),
           },
         },
+        { op: 'set', path: ['voice_chat'], value: normalizeVoiceChat(form.voice_chat) },
       ]
     }
 
@@ -294,6 +371,27 @@ window.__ModuleLoader__.load({
       const lanWriteTimeout = form.lan_write_timeout_ms
       if (!Number.isInteger(lanWriteTimeout) || lanWriteTimeout < 1000 || lanWriteTimeout > 120000) {
         errors.push('「写口超时」需为 1000–120000 的整数（毫秒）')
+      }
+      const vc = normalizeVoiceChat(form.voice_chat)
+      if (vc.hotkey !== '' && !/^[A-Za-z0-9+_-]+$/.test(vc.hotkey)) {
+        errors.push('语音对话热键格式无效（例如 CommandOrControl+Alt+V；留空=不注册全局热键）')
+      }
+      const rawVoice = form.voice_chat && typeof form.voice_chat === 'object' ? form.voice_chat : {}
+      const mergeLabels = {
+        merge_quiet_ms: '静默合并窗',
+        merge_max_ms: '最长等待上限',
+        merge_max_chars: '最大合并字数',
+      }
+      for (const [key, label] of Object.entries(mergeLabels)) {
+        const limits = VOICE_MERGE_LIMITS[key]
+        const value = rawVoice[key]
+        if (rawVoice.merge_enabled === false) continue
+        if (!Number.isInteger(value) || value < limits.min || value > limits.max) {
+          errors.push(`「${label}」需为 ${limits.min}–${limits.max} 的整数`)
+        }
+      }
+      if (rawVoice.merge_enabled !== false && Number.isInteger(rawVoice.merge_quiet_ms) && Number.isInteger(rawVoice.merge_max_ms) && rawVoice.merge_max_ms < rawVoice.merge_quiet_ms) {
+        errors.push('「最长等待上限」不能小于「静默合并窗」')
       }
       // 2026-12-10 起桥接全局可见，不再校验工作区白名单。
       return errors
@@ -378,6 +476,313 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    function credentialEntry(raw, ref) {
+      let value = raw
+      try { value = unwrapResult(raw) } catch { /* keep raw */ }
+      if (!value || typeof value !== 'object') return null
+      const maps = [value.credentials, value.entries, value.fields, value]
+      for (const map of maps) {
+        if (!map) continue
+        if (Array.isArray(map)) {
+          const hit = map.find((item) => item && (item.ref === ref || item.name === ref || item.id === ref))
+          if (hit) return hit
+        } else if (typeof map === 'object' && map[ref] !== undefined) return map[ref]
+      }
+      return null
+    }
+
+    /** 密码框只写不读：保存时写 DSH credentials；页面只显示 configured 状态，从不回显值。 */
+    function VoiceCredentialPanel(props) {
+      const remote = props.remote
+      const credentials = remote && remote.credentials
+      const rows = props.authMode === 'api_key'
+        ? [{ key: 'apiKey', ref: VOICE_CHAT_CREDENTIALS.apiKey, label: 'API Key（新版控制台）', placeholder: '粘贴新版控制台 API Key' }]
+        : [
+            { key: 'asrAccessKey', ref: VOICE_CHAT_CREDENTIALS.asrAccessKey, label: 'ASR Access Token（旧版）', placeholder: '流式语音识别应用的 Access Token' },
+            { key: 'ttsAccessKey', ref: VOICE_CHAT_CREDENTIALS.ttsAccessKey, label: 'TTS Access Token（旧版）', placeholder: '语音合成应用的 Access Token' },
+          ]
+      const [status, setStatus] = React.useState({})
+      const [drafts, setDrafts] = React.useState({})
+      const [busy, setBusy] = React.useState(false)
+      const [notice, setNotice] = React.useState('')
+      const [error, setError] = React.useState('')
+
+      async function refresh() {
+        if (!credentials || typeof credentials.describe !== 'function') return
+        try {
+          const raw = await credentials.describe(rows.map((row) => row.ref))
+          const next = {}
+          for (const row of rows) {
+            const entry = credentialEntry(raw, row.ref)
+            next[row.key] = Boolean(entry && entry.configured === true)
+          }
+          setStatus(next)
+        } catch (err) {
+          setError(`读取凭据状态失败：${messageOf(err)}`)
+        }
+      }
+
+      React.useEffect(() => {
+        setDrafts({})
+        setNotice('')
+        void refresh()
+      }, [props.authMode])
+
+      async function saveDrafts() {
+        if (!credentials || typeof credentials.set !== 'function') {
+          setError('当前 DSH 构建未提供 remote.credentials，无法保存密钥。')
+          return
+        }
+        const pending = rows.filter((row) => typeof drafts[row.key] === 'string' && drafts[row.key].trim() !== '')
+        if (pending.length === 0) { setNotice('没有填写新密钥。'); setError(''); return }
+        setBusy(true); setNotice(''); setError('')
+        try {
+          for (const row of pending) await credentials.set(row.ref, drafts[row.key].trim())
+          setDrafts({})
+          setNotice('密钥已写入 DSH 凭据；配置文件里只保存引用名，不回显密钥。')
+          await refresh()
+        } catch (err) {
+          setError(`保存密钥失败：${messageOf(err)}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      async function clearSecret(row) {
+        if (!credentials || typeof credentials.unset !== 'function') {
+          setError('当前 DSH 构建未提供 remote.credentials.unset。')
+          return
+        }
+        setBusy(true); setNotice(''); setError('')
+        try {
+          await credentials.unset(row.ref)
+          setNotice(`已清除 ${row.label}。`)
+          await refresh()
+        } catch (err) {
+          setError(`清除密钥失败：${messageOf(err)}`)
+        } finally { setBusy(false) }
+      }
+
+      return h('div', { className: 'pc-voice-credentials' },
+        h('span', { className: 'pc-field-label' }, '语音服务密钥（只写，不回显）'),
+        credentials
+          ? null
+          : h('p', { className: 'pc-hint' }, '当前 DSH 未提供 remote.credentials；语音对话不可用，但其它设置仍可保存。'),
+        rows.map((row) => h('div', { key: row.key, className: 'pc-secret-row' },
+          h('input', {
+            type: 'password',
+            className: 'pc-input',
+            value: drafts[row.key] ?? '',
+            placeholder: row.placeholder,
+            'aria-label': row.label,
+            'data-pc-secret': row.key,
+            disabled: busy || !credentials,
+            autoComplete: 'new-password',
+            spellCheck: false,
+            onChange: (event) => setDrafts((prev) => ({ ...prev, [row.key]: event?.target?.value ?? '' })),
+          }),
+          h('span', { className: status[row.key] ? 'pc-cred-state is-on' : 'pc-cred-state' },
+            `${row.label}：${status[row.key] ? '已配置' : '未配置'}`),
+          status[row.key]
+            ? h('button', { type: 'button', className: 'pc-link-button', disabled: busy, onClick: () => { void clearSecret(row) } }, '清除')
+            : null)),
+        h('div', { className: 'pc-cred-actions' },
+          h('button', { type: 'button', className: 'pc-button', 'data-pc-action': 'save-voice-credentials', disabled: busy || !credentials, onClick: () => { void saveDrafts() } }, busy ? '处理中…' : '保存密钥')),
+        notice ? h('p', { className: 'pc-saved', role: 'status' }, notice) : null,
+        error ? h('p', { className: 'pc-error', role: 'alert' }, error) : null)
+    }
+
+    /** 本地 KWS 每词阈值拉条：0.05–0.90，越低越灵敏；保存后由 host 热更新到唤醒子进程。 */
+    function WakeThresholdPanel(props) {
+      const thresholds = props.thresholds ?? VOICE_CHAT_DEFAULTS.wake_thresholds
+      return h('div', { className: 'pc-kws-tuning' },
+        h('div', { className: 'pc-kws-head' },
+          h('span', { className: 'pc-field-label' }, '本地唤醒词灵敏度'),
+          h('button', {
+            type: 'button',
+            className: 'pc-link-button',
+            disabled: props.disabled === true,
+            'data-pc-action': 'reset-wake-thresholds',
+            onClick: () => { props.onReset?.() },
+          }, '恢复推荐值')),
+        h('p', { className: 'pc-hint' },
+          '只影响本机 sherpa-onnx 关键词唤醒。数值是触发阈值：越低越灵敏、越容易误唤醒；越高越迟钝、越不容易误触。改完点页面底部「保存」热更新，再用右侧测试灯试说。'),
+        WAKE_WORD_CONTROLS.map((item) => {
+          const value = clampWakeThreshold(thresholds?.[item.key], VOICE_CHAT_DEFAULTS.wake_thresholds[item.key])
+          return h('label', { key: item.key, className: 'pc-kws-slider' },
+            h('span', { className: 'pc-kws-slider-name' }, item.word,
+              h('span', { className: 'pc-kws-slider-value' }, value.toFixed(2))),
+            h('input', {
+              type: 'range',
+              min: WAKE_THRESHOLD_RANGE.min,
+              max: WAKE_THRESHOLD_RANGE.max,
+              step: WAKE_THRESHOLD_RANGE.step,
+              value,
+              disabled: props.disabled === true,
+              'aria-label': `${item.word} 唤醒阈值（越低越灵敏）`,
+              'data-pc-threshold': item.key,
+              onChange: (event) => { props.onChange?.(item.key, Number(event?.target?.value)) },
+            }),
+            h('span', { className: 'pc-kws-slider-hint' }, `${item.hint} · 越低越灵敏`))
+        }))
+    }
+
+    /** 实时试听灯：通过同源 /voice-chat/kws-test 轮询 host 的本地 KWS 命中，不写任何会话状态。 */
+    function WakeKeywordTestPanel(props) {
+      const disabled = props.disabled === true
+      const [state, setState] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [now, setNow] = React.useState(Date.now())
+      const active = state?.active === true
+
+      function testUrls(params) {
+        const query = new URLSearchParams({ ...params, _: String(Date.now()) }).toString()
+        const relative = `${KWS_TEST_URL}?${query}`
+        const urls = [relative]
+        try {
+          const absolute = new URL(KWS_TEST_URL, window.location.href).href
+          const withQuery = `${absolute}?${query}`
+          if (withQuery !== relative) urls.push(withQuery)
+        } catch { /* keep relative only */ }
+        return urls
+      }
+
+      // 桌面端页面走 dsh-app://app/ 自定义协议并经主进程转发；用 GET + 查询参数，
+      // 避免部分桌面版本对自定义协议 POST body 转发不稳定导致按钮静默失败。
+      async function request(params = {}) {
+        let lastError
+        for (const url of testUrls(params)) {
+          try {
+            const res = await fetch(url, {
+              method: 'GET',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { Accept: 'application/json' },
+            })
+            let data
+            try { data = await res.json() } catch { throw new Error(`唤醒测试接口返回异常（HTTP ${res.status}）`) }
+            if (!data || typeof data !== 'object') throw new Error('唤醒测试接口返回为空')
+            if (!res.ok && data.ok !== false) throw new Error(`唤醒测试接口返回异常（HTTP ${res.status}）`)
+            return data
+          } catch (err) {
+            lastError = err
+          }
+        }
+        throw lastError instanceof Error ? lastError : new Error(String(lastError ?? '唤醒测试接口不可达'))
+      }
+
+      React.useEffect(() => {
+        let stop = false
+        void (async () => {
+          try {
+            const data = await request()
+            if (!stop) {
+              setState(data)
+              if (data.ok === false) setError(data.error || '唤醒测试不可用')
+            }
+          } catch (err) { if (!stop) setError(messageOf(err)) }
+        })()
+        return () => { stop = true }
+      }, [])
+
+      React.useEffect(() => {
+        if (!active) return undefined
+        let stop = false
+        let timer
+        const poll = async () => {
+          try {
+            const data = await request()
+            if (stop) return
+            if (data.ok === false) {
+              setError(data.error || '唤醒测试不可用')
+              setState((prev) => (prev ? { ...prev, active: false } : data))
+              return
+            }
+            setState(data)
+            setNow(Date.now())
+            setError('')
+          } catch (err) {
+            if (stop) return
+            setError(messageOf(err))
+            setState((prev) => (prev ? { ...prev, active: false } : prev))
+            return
+          }
+          if (!stop) timer = setTimeout(() => { void poll() }, 260)
+        }
+        void poll()
+        return () => {
+          stop = true
+          if (timer !== undefined) clearTimeout(timer)
+          const urls = testUrls({ active: '0' })
+          void fetch(urls[urls.length - 1], { method: 'GET', credentials: 'same-origin', cache: 'no-store' }).catch(() => {})
+        }
+      }, [active])
+
+      async function toggle() {
+        if (disabled || busy) return
+        setBusy(true)
+        setError('')
+        try {
+          if (active) {
+            const data = await request({ active: '0' })
+            setState(data)
+            setNow(Date.now())
+          } else {
+            const data = await request({ active: '1' })
+            if (data.ok === false) {
+              setError(data.error || '无法启动唤醒测试')
+              setState((prev) => (prev ? { ...prev, active: false } : data))
+            } else {
+              setState(data)
+              setNow(Date.now())
+            }
+          }
+        } catch (err) {
+          setError(messageOf(err))
+          setState((prev) => (prev ? { ...prev, active: false } : prev))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const lamps = WAKE_WORD_CONTROLS.map((item) => {
+        const last = Number(state?.last?.[item.word] ?? 0)
+        const age = now - last
+        const lit = active && last > 0 && age >= 0 && age < 1500
+        const count = Number(state?.counts?.[item.word] ?? 0)
+        return h('div', {
+          key: item.key,
+          className: lit ? 'pc-kws-lamp is-lit' : 'pc-kws-lamp',
+          'data-pc-kws-word': item.word,
+          'data-lit': lit ? 'true' : 'false',
+          role: 'status',
+          'aria-label': `${item.word}${lit ? ' 已命中' : ' 未命中'}，累计 ${count} 次`,
+        },
+        h('span', { className: 'pc-kws-lamp-led', 'aria-hidden': 'true' }),
+        h('span', { className: 'pc-kws-lamp-name' }, item.word),
+        h('span', { className: 'pc-kws-lamp-count' }, lit ? `命中 · ${count} 次` : `${count} 次`))
+      })
+
+      return h('div', { className: active ? 'pc-kws-test is-active' : 'pc-kws-test', 'data-kws-test-active': active ? 'true' : 'false' },
+        h('div', { className: 'pc-kws-test-head' },
+          h('span', { className: 'pc-field-label' }, '本地唤醒词测试灯'),
+          h('button', {
+            type: 'button',
+            className: active ? 'pc-button pc-kws-stop' : 'pc-button',
+            'data-pc-action': 'toggle-kws-test',
+            'aria-pressed': active ? 'true' : 'false',
+            disabled: busy || disabled,
+            onClick: () => { void toggle() },
+          }, busy ? '处理中…' : active ? '停止试听（监听中）' : '开始试听测试')),
+        h('p', { className: 'pc-hint' },
+          '使用已保存的阈值，在本机麦克风前依次说「大肥鱼」「参谋长」「狗头参谋」，命中的词会亮灯并计数；只做本地 KWS 试听，不触发对话、不发送提示词、不写会话。若某个词不亮，把它的拉条调低，点底部「保存」后再测。'),
+        h('div', { className: 'pc-kws-lamps', role: 'group', 'aria-label': '唤醒词实时命中灯' }, lamps),
+        h('p', { className: active ? 'pc-kws-state is-on' : 'pc-kws-state', role: 'status' },
+          active ? '试听中：请说话…（离开设置页或停止按钮会自动关闭测试麦克风）' : '试听未开始'),
+        error ? h('p', { className: 'pc-error', role: 'alert' }, error) : null)
+    }
+
     // ── 设置分区 ────────────────────────────────────────────────────────────────
 
     function PersonalCoreSection(props) {
@@ -435,6 +840,13 @@ window.__ModuleLoader__.load({
 
       function patch(key, value) {
         setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+        setNotice('')
+      }
+
+      function patchVoice(key, value) {
+        setForm((prev) => (prev
+          ? { ...prev, voice_chat: { ...normalizeVoiceChat(prev.voice_chat), [key]: value } }
+          : prev))
         setNotice('')
       }
 
@@ -682,6 +1094,138 @@ window.__ModuleLoader__.load({
               disabled,
               onChange: (value) => patch('session_send_confirm', value),
             }))),
+        h('section', { className: 'pc-lan pc-voice', 'aria-label': '语音对话' },
+          h('div', { className: 'pc-tools-head' },
+            h('span', { className: 'pc-field-label' }, fieldLabel('语音对话（豆包听/说 · 参谋长回答）', 'voice_chat')),
+            h('span', { className: 'pc-hint' },
+              '独立语音模式：浮球面板新增「语音对话」按钮，并按下方热键全局开始/停止；不改现有微信语音热键。豆包流式语音识别 2.0 负责听，参谋长回答，豆包语音合成 2.0 负责播报。保存配置后点「保存密钥」写入 DSH 凭据（可填新版 API Key，或继续用旧版控制台 APP ID + Access Token）。')),
+          h('div', { className: 'pc-toggles' },
+            toggleField({
+              field: 'voice_chat_enabled',
+              label: fieldLabel('启用语音对话', 'voice_chat.enabled'),
+              checked: form.voice_chat.enabled === true,
+              hint: '默认关闭。需同时保存密钥；配置/密钥不全时不会打开麦克风或产生调用。',
+              disabled,
+              onChange: (value) => patchVoice('enabled', value),
+            }),
+            toggleField({
+              field: 'voice_chat_tts_enabled',
+              label: fieldLabel('语音播报（豆包 TTS 2.0）', 'voice_chat.tts_enabled'),
+              checked: form.voice_chat.tts_enabled !== false,
+              hint: '关闭后仅识别并发送文字，不播报；需要火山账号已开通豆包语音合成模型 2.0。',
+              disabled,
+              onChange: (value) => patchVoice('tts_enabled', value),
+            })),
+          h('div', { className: 'pc-grid' },
+            selectField({
+              field: 'voice_chat_auth_mode',
+              label: fieldLabel('控制台认证方式', 'voice_chat.auth_mode'),
+              value: form.voice_chat.auth_mode,
+              options: [
+                { value: 'legacy', label: '旧版控制台 · APP ID + Access Token（兼容当前 Key 文件）' },
+                { value: 'api_key', label: '新版控制台 · X-Api-Key' },
+              ],
+              hint: '两种鉴权不通用；与密钥文件/控制台一致即可。新版仅需一个 API Key。',
+              disabled,
+              onChange: (value) => patchVoice('auth_mode', value),
+            }),
+            textField({
+              field: 'voice_chat_hotkey',
+              label: fieldLabel('独立语音对话热键', 'voice_chat.hotkey'),
+              value: form.voice_chat.hotkey,
+              hint: 'Electron accelerator，例 CommandOrControl+Alt+V；留空=不注册全局热键，只用面板按钮。右 Ctrl / 右 Alt 不变。',
+              disabled,
+              onChange: (value) => patchVoice('hotkey', value),
+            }),
+            selectField({
+              field: 'voice_chat_asr_resource',
+              label: fieldLabel('豆包 ASR 2.0 资源', 'voice_chat.asr_resource_id'),
+              value: form.voice_chat.asr_resource_id,
+              options: [
+                { value: 'volc.seedasr.sauc.duration', label: '小时版 · volc.seedasr.sauc.duration' },
+                { value: 'volc.seedasr.sauc.concurrent', label: '并发版 · volc.seedasr.sauc.concurrent' },
+              ],
+              disabled,
+              onChange: (value) => patchVoice('asr_resource_id', value),
+            }),
+            textField({
+              field: 'voice_chat_tts_voice',
+              label: fieldLabel('豆包 TTS 音色', 'voice_chat.tts_voice'),
+              value: form.voice_chat.tts_voice,
+              hint: '默认 zh_female_vv_uranus_bigtts（TTS 2.0）；需为账号可用的音色 ID。',
+              disabled,
+              onChange: (value) => patchVoice('tts_voice', value),
+            }),
+            textField({
+              field: 'voice_chat_asr_app_id',
+              label: fieldLabel('ASR API ID / APP ID（仅旧版认证）', 'voice_chat.asr_app_id'),
+              value: form.voice_chat.asr_app_id,
+              hint: '旧版流式语音识别应用的 API ID / APP ID；新版 API Key 模式留空。',
+              disabled: disabled || form.voice_chat.auth_mode !== 'legacy',
+              onChange: (value) => patchVoice('asr_app_id', value),
+            }),
+            textField({
+              field: 'voice_chat_tts_app_id',
+              label: fieldLabel('TTS APP ID（仅旧版认证）', 'voice_chat.tts_app_id'),
+              value: form.voice_chat.tts_app_id,
+              hint: '旧版「语音合成」应用的 APP ID；与 ASR 应用可以不同。新版模式留空。',
+              disabled: disabled || form.voice_chat.auth_mode !== 'legacy',
+              onChange: (value) => patchVoice('tts_app_id', value),
+            })),
+          h(VoiceCredentialPanel, { remote, authMode: form.voice_chat.auth_mode }),
+          h(WakeThresholdPanel, {
+            thresholds: normalizeVoiceChat(form.voice_chat).wake_thresholds,
+            disabled,
+            onChange: (key, value) => patchVoice('wake_thresholds', {
+              ...normalizeVoiceChat(form.voice_chat).wake_thresholds,
+              [key]: value,
+            }),
+            onReset: () => patchVoice('wake_thresholds', { ...VOICE_CHAT_DEFAULTS.wake_thresholds }),
+          }),
+          h('div', { className: 'pc-tools-head' },
+            h('span', { className: 'pc-field-label' }, fieldLabel('连续说话分段合并', 'voice_chat.merge_*')),
+            h('span', { className: 'pc-hint' }, '默认开启：静默窗内连续几句先合并成一条再提交，避免半句抢答；关闭=旧逐段即时提交。退下/打断/提问卡/停止等规则不变。')),
+          h('div', { className: 'pc-toggles' },
+            toggleField({
+              field: 'voice_chat_merge_enabled',
+              label: fieldLabel('合并连续语音', 'voice_chat.merge_enabled'),
+              checked: form.voice_chat.merge_enabled !== false,
+              hint: '关掉后恢复每段即提交（回退开关）；默认开启。',
+              disabled,
+              onChange: (value) => patchVoice('merge_enabled', value),
+            })),
+          h('div', { className: 'pc-grid' },
+            numberField({
+              field: 'voice_chat_merge_quiet_ms',
+              label: fieldLabel('静默合并窗（毫秒）', 'voice_chat.merge_quiet_ms'),
+              value: form.voice_chat.merge_quiet_ms,
+              min: VOICE_MERGE_LIMITS.merge_quiet_ms.min,
+              max: VOICE_MERGE_LIMITS.merge_quiet_ms.max,
+              hint: '默认 1000；每收到新一段就重新计时，窗口内保持等待。',
+              disabled: disabled || form.voice_chat.merge_enabled === false,
+              onChange: (value) => patchVoice('merge_quiet_ms', value),
+            }),
+            numberField({
+              field: 'voice_chat_merge_max_ms',
+              label: fieldLabel('最长等待上限（毫秒）', 'voice_chat.merge_max_ms'),
+              value: form.voice_chat.merge_max_ms,
+              min: VOICE_MERGE_LIMITS.merge_max_ms.min,
+              max: VOICE_MERGE_LIMITS.merge_max_ms.max,
+              hint: '默认 9000；从第一段起算，到点强制提交并记录 reason=maxWait。',
+              disabled: disabled || form.voice_chat.merge_enabled === false,
+              onChange: (value) => patchVoice('merge_max_ms', value),
+            }),
+            numberField({
+              field: 'voice_chat_merge_max_chars',
+              label: fieldLabel('最大合并字数', 'voice_chat.merge_max_chars'),
+              value: form.voice_chat.merge_max_chars,
+              min: VOICE_MERGE_LIMITS.merge_max_chars.min,
+              max: VOICE_MERGE_LIMITS.merge_max_chars.max,
+              hint: '默认 600；超出即提交当前批（不截断），记录 reason=too_long。',
+              disabled: disabled || form.voice_chat.merge_enabled === false,
+              onChange: (value) => patchVoice('merge_max_chars', value),
+            })),
+          h(WakeKeywordTestPanel, { disabled: busy })),
         h('section', { className: 'pc-tools', 'aria-label': '工具开关' },
           h('div', { className: 'pc-tools-head' },
             h('span', { className: 'pc-field-label' }, fieldLabel('工具开关', 'disabled_tools')),
@@ -845,6 +1389,38 @@ window.__ModuleLoader__.load({
 .pc-link-button { border: none; background: none; color: color-mix(in srgb, currentColor 62%, transparent); font: inherit; font-size: 11.5px; cursor: pointer; padding: 2px 4px; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .pc-link-button:hover:not(:disabled) { color: inherit; }
 .pc-group-switch:disabled, .pc-link-button:disabled { opacity: 0.55; cursor: default; }
+.pc-voice-credentials { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.pc-secret-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pc-secret-row .pc-input { flex: 1 1 240px; }
+.pc-cred-state { font-size: 11.5px; color: color-mix(in srgb, currentColor 58%, transparent); white-space: nowrap; }
+.pc-cred-state.is-on { color: var(--dsw-alias-state-success-primary, #12b76a); }
+.pc-cred-actions { display: flex; justify-content: flex-start; }
+.pc-kws-tuning { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; margin-top: 4px; border-top: 1px dashed color-mix(in srgb, currentColor 12%, transparent); }
+.pc-kws-head, .pc-kws-test-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pc-kws-slider { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 2px; font-size: 12px; }
+.pc-kws-slider-name { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 550; white-space: nowrap; }
+.pc-kws-slider-value { font-variant-numeric: tabular-nums; font-size: 11.5px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.pc-kws-slider input[type="range"] { width: 100%; accent-color: var(--dsw-alias-button-info-fill, #2f6fed); cursor: pointer; }
+.pc-kws-slider input[type="range"]:disabled { opacity: 0.5; cursor: default; }
+.pc-kws-slider-hint { grid-column: 2; font-size: 10.5px; line-height: 1.4; color: color-mix(in srgb, currentColor 52%, transparent); }
+.pc-kws-test { display: flex; flex-direction: column; gap: 10px; padding: 12px; margin-top: 2px; border: 1px solid color-mix(in srgb, currentColor 11%, transparent); border-radius: 12px; background: color-mix(in srgb, currentColor 2.5%, transparent); }
+.pc-kws-test.is-active { border-color: #22d3ee; background: color-mix(in srgb, #22d3ee 7%, transparent); box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.2), 0 0 18px rgba(34, 211, 238, 0.12); }
+.pc-kws-test-head .pc-button { padding: 6px 10px; font-size: 12px; }
+.pc-kws-stop { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d20) 55%, transparent); color: var(--dsw-alias-state-error-primary, #d92d20); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d20) 14%, transparent); font-weight: 600; }
+.pc-kws-lamps { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.pc-kws-lamp { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 11px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 3%, transparent); font-size: 12px; font-weight: 550; transition: transform 120ms ease, box-shadow 160ms ease, background 140ms ease, border-color 140ms ease; }
+.pc-kws-lamp-led { width: 11px; height: 11px; border-radius: 50%; flex: none; background: color-mix(in srgb, currentColor 22%, transparent); transition: background 120ms ease, box-shadow 140ms ease; }
+.pc-kws-lamp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-kws-lamp-count { font-size: 10.5px; opacity: 0.62; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pc-kws-lamp.is-lit { color: #fff; border-color: #22d3ee; background: linear-gradient(135deg, #0ea5e9, #8b5cf6 55%, #ec4899); box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.25), 0 0 18px rgba(139, 92, 246, 0.55); transform: translateY(-1px); animation: pc-kws-lamp-pulse 620ms ease-in-out infinite alternate; }
+.pc-kws-lamp.is-lit .pc-kws-lamp-led { background: #bbf7d0; box-shadow: 0 0 10px 3px rgba(134, 239, 172, 0.95); }
+.pc-kws-lamp.is-lit .pc-kws-lamp-count { opacity: 0.95; }
+.pc-kws-state { margin: 0; font-size: 11.5px; color: color-mix(in srgb, currentColor 55%, transparent); }
+.pc-kws-state.is-on { color: #22d3ee; font-weight: 600; }
+@keyframes pc-kws-lamp-pulse {
+  from { box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.2), 0 0 12px rgba(139, 92, 246, 0.45); filter: brightness(1); }
+  to { box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.35), 0 0 24px rgba(236, 72, 153, 0.65); filter: brightness(1.12); }
+}
 .pc-tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; max-height: 240px; overflow: auto; padding: 2px; }
 .pc-tool-row {
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -910,12 +1486,14 @@ window.__ModuleLoader__.load({
     }
 
     exports.apply = apply
-    exports.inject = ['slots', 'remote', 'remote.settings']
+    exports.inject = ['slots', 'remote', 'remote:settings', 'remote:credentials']
     exports.__pc = {
       NS, SECTION_ID, ORDER, LABEL,
       DEFAULTS, IDENTITY_SCOPES, LIMITS,
       parseNumber, unwrapResult, isConflictError,
       formFromView, buildSaveOps, validateForm,
+      VOICE_CHAT_DEFAULTS, VOICE_CHAT_CREDENTIALS, normalizeVoiceChat,
+      WAKE_THRESHOLD_RANGE, WAKE_WORD_CONTROLS, clampWakeThreshold, KWS_TEST_URL,
       TOOL_GROUPS, labelForTool, groupTools,
     }
     return module.exports

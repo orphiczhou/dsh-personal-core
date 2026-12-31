@@ -5,6 +5,7 @@ import { createGoalTool } from '../lib/tools/goal.js'
 import { createRunTool, createContinueTool } from '../lib/tools/run.js'
 import { createRememberTool, createRecallTool } from '../lib/tools/memory.js'
 import { createBriefTool } from '../lib/tools/brief.js'
+import { createSessionNewTool } from '../lib/tools/session-new.js'
 
 /**
  * 背景：智谱 coding 端点（glm-5.4 / glm-5.3-flash）对 tools schema 严格校验，
@@ -13,7 +14,7 @@ import { createBriefTool } from '../lib/tools/brief.js'
  * 本文件防回归：遍历本插件注册的全部工具 schema，断言任何属性对象内不含布尔型 required。
  */
 
-/** 与 index.js 的 toolFactories 同名单（7 个 assistant_* 工具）；只读 schema，不执行 execute。assistant_ui 已随 P2.1 去 UI 化删除。 */
+/** 与 index.js 的 toolFactories + session-new 同名单（8 个 assistant_* 工具）；只读 schema，不执行 execute。assistant_ui 已随 P2.1 去 UI 化删除。 */
 function buildAllTools() {
   const deps = { ctx: {}, config: {}, projects: null, memory: null, homeDir: null }
   return [
@@ -24,6 +25,7 @@ function buildAllTools() {
     createRememberTool(deps),
     createRecallTool(deps),
     createBriefTool(deps),
+    createSessionNewTool(deps),
   ]
 }
 
@@ -64,9 +66,9 @@ function findBooleanRequired(schema) {
   return violations
 }
 
-test('tool-schema: 全部 7 个工具的属性对象内无布尔型 required（智谱端点 400 防回归）', () => {
+test('tool-schema: 全部 8 个工具的属性对象内无布尔型 required（智谱端点 400 防回归）', () => {
   const tools = buildAllTools()
-  assert.equal(tools.length, 7, '与 index.js toolFactories 注册的 7 个工具一一对应')
+  assert.equal(tools.length, 8, '与 index.js toolFactories(7) + assistant_session_new(1) 一一对应')
   for (const tool of tools) {
     assert.ok(tool.name, '工具缺 name')
     assert.ok(tool.parameters, `${tool.name} 缺 parameters`)
@@ -78,7 +80,7 @@ test('tool-schema: 全部 7 个工具的属性对象内无布尔型 required（�
   }
 })
 
-test('tool-schema: 6 个带必填参数的工具顶层 required 数组齐全且值正确', () => {
+test('tool-schema: 7 个带必填参数的工具顶层 required 数组齐全且值正确', () => {
   const tools = new Map(buildAllTools().map((tool) => [tool.name, tool]))
   const expect = {
     assistant_goal: ['action'],
@@ -87,6 +89,7 @@ test('tool-schema: 6 个带必填参数的工具顶层 required 数组齐全且�
     assistant_recall: ['query'],
     assistant_run: ['task'],
     assistant_continue: ['message'],
+    assistant_session_new: ['project', 'task'],
   }
   for (const [name, requiredKeys] of Object.entries(expect)) {
     const tool = tools.get(name)

@@ -25,6 +25,18 @@ export const Config = z.object({
   /** assistant_recall 缺省返回条数上限。 */
   max_recall: z.number().default(8).volatile(),
   /**
+   * 项目动态后台统计间隔（秒；P7.14）。缺省 3600=每小时；0=关闭自动统计
+   * （assistant_project action=refresh_activity 仍可手动刷新）。
+   * 结果写入项目册每个项目的 activity 字段，list/brief 只读该缓存。
+   */
+  activity_refresh_sec: z.number().step(1).min(0).max(86400).default(3600).volatile(),
+  /**
+   * 活跃项目动态刷新间隔（秒；P7.23）。缺省 300=5 分钟；0=关闭活跃加速（全部按
+   * activity_refresh_sec）；有运行中会话或最近 10 分钟内有活动的项目按本间隔刷新，
+   * 其余项目保持 activity_refresh_sec。仍需 activity_refresh_sec>0 才启用后台刷新。
+   */
+  activity_refresh_active_sec: z.number().step(1).min(0).max(86400).default(300).volatile(),
+  /**
    * 设置页「工具开关」：列出的工具对参谋长会话隐藏（缺省空数组 = 全部开启）。
    * 覆盖全部已注册工具（不只 assistant_*）——host 侧在 agent/created 时用
    * tools.restrict({deny}) 对 chief 会话生效；未知/不可限制的名字会被忽略。
@@ -170,6 +182,53 @@ export const Config = z.object({
     cwd: '',
     name: 'watch',
     max_events_bytes: 2097152,
+  }).volatile(),
+  /**
+   * 豆包语音对话（A 方案）：豆包听/说，参谋长回答。Key 不进 Config。
+   * 真值由设置页写 DSH credentials；这里只保存非秘密开关与参数。
+   */
+  voice_chat: z.object({
+    enabled: z.boolean().default(false),
+    /** 'api_key'=新版控制台 API Key；'legacy'=旧版 APP ID + Access Token。 */
+    auth_mode: z.union(['api_key', 'legacy']).default('legacy'),
+    /** 旧版控制台 APP ID；非秘密，仍不允许 Control 字符。 */
+    asr_app_id: z.string().default(''),
+    tts_app_id: z.string().default(''),
+    asr_resource_id: z.union(['volc.seedasr.sauc.duration', 'volc.seedasr.sauc.concurrent']).default('volc.seedasr.sauc.duration'),
+    tts_enabled: z.boolean().default(true),
+    tts_resource_id: z.string().default('seed-tts-2.0'),
+    tts_voice: z.string().default('zh_female_vv_uranus_bigtts'),
+    /** Electron accelerator；空字符串=不注册全局热键。 */
+    hotkey: z.string().default('CommandOrControl+Alt+V'),
+    /** 本地唤醒词触发阈值（sherpa #threshold，0.05–0.90，越低越灵敏）。 */
+    wake_thresholds: z.object({
+      canmou: z.number().step(0.01).min(0.05).max(0.9).default(0.12),
+      dafeiyu: z.number().step(0.01).min(0.05).max(0.9).default(0.10),
+      goutou: z.number().step(0.01).min(0.05).max(0.9).default(0.26),
+    }).default({ canmou: 0.12, dafeiyu: 0.10, goutou: 0.26 }),
+    /** 连续说话分段合并（docs/43）：默认开；关闭=旧逐段即时提交。 */
+    merge_enabled: z.boolean().default(true),
+    /** 静默合并窗（ms）：每段追加后重置计时；默认 1000ms，建议 900–1200 实测。 */
+    merge_quiet_ms: z.number().step(1).min(300).max(5000).default(1000),
+    /** 最长等待（ms）：从本批第一段起算，到点强制提交；默认 9000ms。 */
+    merge_max_ms: z.number().step(1).min(2000).max(30000).default(9000),
+    /** 最大合并字数：拼接后将超过时立即提交当前批（不截断）；默认 600 字。 */
+    merge_max_chars: z.number().step(1).min(50).max(5000).default(600),
+  }).default({
+    enabled: false,
+    auth_mode: 'legacy',
+    asr_app_id: '',
+    tts_app_id: '',
+    asr_resource_id: 'volc.seedasr.sauc.duration',
+    tts_enabled: true,
+    tts_resource_id: 'seed-tts-2.0',
+    tts_voice: 'zh_female_vv_uranus_bigtts',
+    hotkey: 'CommandOrControl+Alt+V',
+    wake_thresholds: { canmou: 0.12, dafeiyu: 0.10, goutou: 0.26 },
+    merge_enabled: true,
+    merge_quiet_ms: 1000,
+    merge_max_ms: 9000,
+    merge_max_chars: 600,
   }).volatile(),
   /** 启动参谋长独立浮窗（复用 orb 缓存的 Electron；找不到时只 warn）。 */
   ui_enabled: z.boolean().default(true),

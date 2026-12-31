@@ -23,6 +23,7 @@ import {
   MAX_MESSAGE_TEXT_CHARS,
   MAX_SEND_TEXT_CHARS,
 } from '../lib/tools/dialog.js'
+import { createReceiptTracker } from '../lib/tools/receipts.js'
 
 const WORKSPACE = 'D:\\tmp\\pc-dialog-assistant'
 const SOURCE_SESSION = 'S-source'
@@ -581,6 +582,41 @@ test('dialog list: pattern 过滤与 limit 截断', async (t) => {
   assert.equal(truncated.truncated, true)
 })
 
+test('dialog send: 传裸 UUID（漏 session- 前缀）仍能解析已存在根会话', async (t) => {
+  const sessions = [
+    { sessionId: 'session-9a7386f5-9a92-4988-8786-e5bf8ad03a0c', cwd: WORKSPACE, updatedAt: 1000, projections: { values: { title: 'chief' } } },
+  ]
+  const { ctx } = makeCtx({ sessions, registry: { list: () => [], archivedSessionIds: [] } })
+  const { sendTool } = makeTools({ ctx, homeDir: tempHome(t) })
+  const result = await sendTool.execute({
+    session_id: '9a7386f5-9a92-4988-8786-e5bf8ad03a0c',
+    text: '只回复：收到',
+    dry_run: true,
+  }, EXEC)
+  assert.equal(result.ok, true)
+  assert.equal(result.dry_run, true)
+  assert.equal(result.target.session_id, 'session-9a7386f5-9a92-4988-8786-e5bf8ad03a0c')
+})
+
+test('dialog list: 已归档 root 的 subagent 后代不列出（沿 parent 链继承归档）', async (t) => {
+  const sessions = [
+    { sessionId: 'session-root-arch', cwd: WORKSPACE, updatedAt: 9000, projections: { values: { title: '已归档根' } } },
+    { sessionId: 'child-arch', parentSessionId: 'session-root-arch', origin: 'subagent', cwd: WORKSPACE, updatedAt: 8000 },
+    { sessionId: 'grand-arch', parentSessionId: 'child-arch', origin: 'subagent', cwd: WORKSPACE, updatedAt: 7000 },
+    { sessionId: 'session-root-keep', cwd: WORKSPACE, updatedAt: 6000, projections: { values: { title: '保留根' } } },
+    { sessionId: 'child-keep', parentSessionId: 'session-root-keep', origin: 'subagent', cwd: WORKSPACE, updatedAt: 5000 },
+    { sessionId: 'orphan-arch', parentSessionId: 'session-missing-arch', origin: 'subagent', cwd: WORKSPACE, updatedAt: 4000 },
+  ]
+  // session-missing-arch 不在本次 list 里，但仍须按 archivedSessionIds 直接判定隐藏。
+  const registry = { list: () => [], archivedSessionIds: ['session-root-arch', 'session-missing-arch'] }
+  const { ctx } = makeCtx({ sessions, registry })
+  const { listTool } = makeTools({ ctx, homeDir: tempHome(t) })
+  const result = await listTool.execute({ workspace: WORKSPACE }, EXEC)
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.sessions.map((row) => row.session_id), ['session-root-keep', 'child-keep'])
+  assert.equal(result.count, 2)
+})
+
 test('dialog tools: 每个工具都声明宿主要求的 output { schema, render }', () => {
   const { ctx } = makeCtx()
   const tools = createDialogTools({ ctx, config: makeConfig(), homeDir: os.tmpdir() })
@@ -658,4 +694,64 @@ test('dialog read: 子会话缺父地址时返回结构化 E_NO_PARENT_ADDRESS',
   })
   const { readTool } = makeTools({ ctx, homeDir: tempHome(t) })
   await expectCode(readTool.execute({ session_id: 'S-orphan' }, EXEC), 'E_NO_PARENT_ADDRESS')
+})
+
+test('dialog send × receipts（P7.28/P7.30）：显式 kind=dispatch 才登记待回执；回报（缺省 report）不反向登记并标记已回复', async (t) => {
+  const homeDir = tempHome(t)
+  const file = path.join(homeDir, 'personal-core', 'session-receipts.json')
+  const sessions = [...SESSIONS, { sessionId: 'S-source', cwd: WORKSPACE, projections: { values: { title: '参谋长' } } }]
+  const { ctx, promptCalls } = makeCtx({ sessions })
+  const config = makeConfig({ session_send_confirm: false })
+  // 本用例向 S-source 连发 4 条，用放宽的限流器（限流语义另有专门用例）。
+  const limiter = createRateLimiter({ max: 10 })
+  // 参谋长（S-source）派活给 mroute（S-target）：必须显式 kind=dispatch 才登记待回执。
+  const first = createReceiptTracker({ storageFile: file })
+  let [, sendTool] = createDialogTools({ ctx, config, homeDir, receipts: first, limiter })
+  const dispatch = await sendTool.execute({ session_id: 'S-target', text: '去修动态层月度判定', kind: 'dispatch' }, EXEC)
+  assert.equal(dispatch.delivered, true)
+  assert.equal(dispatch.receipt.state, 'registered')
+  assert.equal(first.pendingForTarget('S-target').length, 1)
+  assert.equal(first.pendingForTarget('S-target')[0].targetTitle, 'lead 会话', '登记时顺带存目标标题供聚焦块「在途派活」使用')
+  // 插件重载：新 tracker 从盘上恢复 pending。
+  const reloaded = createReceiptTracker({ storageFile: file })
+  assert.equal(reloaded.pendingForTarget('S-target').length, 1)
+  ;[, sendTool] = createDialogTools({ ctx, config, homeDir, receipts: reloaded, limiter })
+  // mroute（指挥官会话）显式回报参谋长（缺省 report）：标记已回复，不反向登记。
+  const mrouteExec = { agent: { session: { header: { id: 'S-target', cwd: 'D:\\tmp\\pc-dialog-elsewhere' } } } }
+  const report = await sendTool.execute({ session_id: 'S-source', text: '【动态层月度沉底 · 已修复并真机验证】' }, mrouteExec)
+  assert.equal(report.delivered, true)
+  assert.equal(promptCalls[promptCalls.length - 1].request.sessionId, 'S-source')
+  assert.equal(report.receipt.state, 'reply')
+  // 关键：没有反向登记 chief←mroute，参谋长后续回合的收尾文本不会被自动回执给 mroute。
+  assert.equal(reloaded.pendingForTarget('S-source').length, 0)
+  assert.equal(reloaded.pendingForTarget('S-target').length, 0)
+  assert.equal(reloaded.size(), 0)
+  // 第二次回报同样识别为回复。
+  const second = await sendTool.execute({ session_id: 'S-source', text: '补充证据：docs/66', kind: 'report' }, mrouteExec)
+  assert.equal(second.receipt.state, 'reply')
+  assert.equal(reloaded.pendingForTarget('S-source').length, 0)
+  // 对照：无派活关系的会话主动发来消息但没传 kind → 视为回报/通知，不登记；返回体给出提示。
+  const strangerExec = { agent: { session: { header: { id: 'S-other', cwd: 'D:\\tmp\\pc-dialog-elsewhere' } } } }
+  const stray = await sendTool.execute({ session_id: 'S-source', text: '主动问一个问题' }, strangerExec)
+  assert.equal(stray.receipt.state, 'none')
+  assert.match(stray.receipt.note, /kind=dispatch/)
+  assert.equal(reloaded.pendingForTarget('S-source').length, 0)
+  // 显式 dispatch 才登记（发送方将收到对方回合的自动回执）。
+  const ask = await sendTool.execute({ session_id: 'S-source', text: '主动问一个问题，请回答', kind: 'dispatch' }, strangerExec)
+  assert.equal(ask.receipt.state, 'registered')
+  assert.equal(reloaded.pendingForTarget('S-source').length, 1)
+  assert.equal(reloaded.pendingForTarget('S-source')[0].sourceSessionId, 'S-other')
+  // 审计记录 kind（不含正文）。
+  const audit = readAudit(homeDir)
+  assert.deepEqual(audit.map((entry) => entry.kind), ['dispatch', 'report', 'report', 'report', 'dispatch'])
+  assert.ok(audit.every((entry) => !('text' in entry)))
+  // 「回复旧任务 + 派新活」同一条消息（异族评审）：mroute 以 dispatch 发给参谋长，
+  // 既登记新的待回执，也把参谋长此前派给它的活标为已回复（不再等它的回执）。
+  const both = await sendTool.execute({ session_id: 'S-source', text: '上一个已修好；另外请你确认 X', kind: 'dispatch' }, mrouteExec)
+  assert.equal(both.receipt.state, 'registered')
+  const again = createReceiptTracker({ storageFile: file })
+  assert.equal(again.pendingForTarget('S-target').length, 0, '参谋长派给它的活已标为回复')
+  assert.equal(again.pendingForTarget('S-source').length, 2, 'S-source 上有两条待回执：陌生会话的 + mroute 的')
+  assert.ok(again.pendingForTarget('S-source').some((entry) => entry.sourceSessionId === 'S-target'), '它派给参谋长的活登记待回执')
+  assert.equal(again.pendingFromSource('S-target').length, 1)
 })

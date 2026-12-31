@@ -94,3 +94,14 @@ export function isRootAgent(agent) {
   if (!header || typeof header !== 'object') return false
   return !header.parentSession
 }
+
+/**
+ * 是否可用跨会话桥工具（assistant_session_read / send / list）。
+ *
+ * 2026-12-10 裁决 + docs/35 §5.2/§6 P0-A：子会话 spawn 时带 `agentPreset:'chief'`
+ * 且有 `parentSession`，若按 chief preset 放行会让子会话拿到桥工具（与「子会话不给
+ * 桥工具」冲突）。桥只对第一层（root，无 parentSession）会话开放，root-only 门。
+ */
+export function canUseBridgeTools(agent) {
+  return isRootAgent(agent)
+}

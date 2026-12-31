@@ -2,7 +2,7 @@
  * personal-core — P2.1 去 UI 化后的纯 host 内核（供 orb 融合版复用）。
  *
  * 四导出：name / inject / Config / apply。
- * inject：tools（15 个 assistant_* 工具：核心 8 + 技能 3 + 值守 1 + LAN 1 + 跨会话 2；含 P4-B dispatch、P7-G1 read/send）、systemPrompt（3 section + 3 variable）、
+ * inject：tools（assistant_*：核心 8 + 技能 3 + 跨会话桥 3 + 新建根会话 1 + 值守 1 + LAN 1，按 gate 条件可见）、systemPrompt、
  * workspaceRegistry（assistant 工作区登记）、subagents（assistant_dispatch / run / continue）、
  * agents（assistant_continue 跨树恢复用）。
  * 浮窗/聊天/assistant_ui 已删除（P2.1）：Electron 壳与聊天会话由 orb 融合版承载。
@@ -19,13 +19,15 @@ import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { Config } from './lib/config-schema.js'
 import { readConfigValue } from './lib/config-value.js'
 import { dshHome, ensureDirs } from './lib/paths.js'
-import { isAssistantRegion, isRootAgent, isChiefPresetAgent } from './lib/assistant-scope.js'
+import { isAssistantRegion, canUseBridgeTools, isChiefPresetAgent, isAssistantSession, isRootAgent, agentOf } from './lib/assistant-scope.js'
 import {
   ensurePersonaFiles,
   buildIdentityBlock,
+  buildChiefStyleBlock,
   buildOperatingBlock,
   buildFocusBlock,
   buildMemoryBlock,
+  buildContextGuardBlock,
   verifyPersona,
   personaDiff,
 } from './lib/persona.js'
@@ -39,12 +41,16 @@ import { createRememberTool, createRecallTool } from './lib/tools/memory.js'
 import { createBriefTool } from './lib/tools/brief.js'
 import { createSkillTools } from './lib/skills/tools.js'
 import { createSkillRunTool } from './lib/skills/run.js'
-import { createDialogTools } from './lib/tools/dialog.js'
+import { createDialogTools, createRateLimiter } from './lib/tools/dialog.js'
+import { createSessionNewTool } from './lib/tools/session-new.js'
+import { createReceiptTracker, registerTurnReceiptHook } from './lib/tools/receipts.js'
 import { skillIndexSection } from './lib/skills/prompt.js'
 import { createWatchTools } from './lib/watch/tools.js'
 import { startWatchLoop, stopWatchLoop } from './lib/watch/runner.js'
+import { activityRefreshSecOf, activityRefreshActiveSecOf, startActivityLoop, stopActivityLoop } from './lib/activity.js'
 import { createFsGuard } from './lib/fs-guard.js'
 import { errorMessage } from './lib/format.js'
+import { writeVoiceChatRuntime } from './lib/voice-chat-config.js'
 
 export const name = 'personal-core'
 export const inject = [
@@ -61,11 +67,18 @@ export { Config }
 const PLUGIN_PERSONA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'persona')
 
 /** systemPrompt section 顺序：错开 mroute 116.x，落在高阶工具段之后。 */
-const SECTION_ORDERS = { identity: 8900, focus: 8950, operating: 8960, memory: 8970, skills: 8990 }
+  const SECTION_ORDERS = { identity: 8900, focus: 8950, operating: 8960, memory: 8970, skills: 8990, style: 8995, context_guard: 8997 }
 
 export async function apply(ctx, config) {
   const logger = ctx.logger ?? { info() {}, warn() {}, error() {} }
   const homeDir = dshHome()
+  // P0-2 自动回执：跨会话投递的待回执表（与 dialog.js 共享）；落盘到 personal-core
+  // 下，插件热重载/宿主重启后仍保留 pending（只存元数据与回执 hash，不存回执正文）。
+  const receipts = createReceiptTracker({
+    storageFile: path.join(homeDir, 'personal-core', 'session-receipts.json'),
+  })
+  // 跨会话投递与自动回执共用同一限流器：同一目标 60s 内最多 3 条（含自动回执）。
+  const sendLimiter = createRateLimiter()
   // 0.3.0-rc.2：ctx.tools.register(tool, { when }) 已移除；条件工具改挂 AgentToolRegistry，
   // 通过 include 进 ctx.tools，再用 set(agent, names) 按会话控制可见性（agent/created + 设置更新时同步）。
   const toolRegistry = new AgentToolRegistry()
@@ -82,6 +95,10 @@ export async function apply(ctx, config) {
     ensurePersonaFiles(homeDir, PLUGIN_PERSONA_DIR)
   } catch (error) {
     logger.warn?.(`[personal-core] 初始化目录/人设失败（继续加载，工具将按需重试）: ${errorMessage(error)}`)
+  }
+  // 语音对话的「非秘密」运行视图：orb-host/helper 只读这个文件，密钥永不落此文件。
+  try { writeVoiceChatRuntime(homeDir, readConfigValue(config?.voice_chat)) } catch (error) {
+    logger.warn?.(`[personal-core] 语音对话运行配置写入失败: ${errorMessage(error)}`)
   }
 
   // 人设漂移核验（P4-F 接线）：启动时对账一次；漂移只告警，不重写、不阻断。
@@ -108,6 +125,30 @@ export async function apply(ctx, config) {
   } catch (error) {
     logger.error?.(`[personal-core] MemoryStore 加载失败: ${errorMessage(error)}`)
     memory = null
+  }
+
+  // ── P7.14 项目动态后台统计：独立定时器，和 watch.enabled 无关 ─────────────
+  // 缺省每小时扫描一次并写入 projects.json 的 activity；0=关闭自动刷新（手动工具仍可用）。
+  // 首次扫描在 setTimeout(0) 中异步进行，apply 不等待；list/brief 只读缓存、不调用扫描。
+  const activityRefreshSec = activityRefreshSecOf(config)
+  const activityActiveRefreshSec = activityRefreshActiveSecOf(config)
+  if (projects && activityRefreshSec > 0) {
+    let activityLoop = null
+    try {
+      activityLoop = startActivityLoop(ctx, config, { projects })
+      if (activityLoop) {
+        ctx.effect(() => () => {
+          try { activityLoop.stop() } catch { /* 尽力停 */ }
+        }, 'personal-core: project activity loop')
+        logger.info?.(`[personal-core] 项目动态后台统计已启动（tick ${activityLoop.intervalMs}ms；base=${activityRefreshSec}s active=${activityActiveRefreshSec}s；缓存写入 projects.json）`)
+      }
+    } catch (error) {
+      try { activityLoop?.stop() } catch { /* 启动失败时清理半成品 */ }
+      logger.warn?.(`[personal-core] 项目动态后台统计启动跳过: ${errorMessage(error)}`)
+    }
+  } else {
+    stopActivityLoop()
+    logger.debug?.(`[personal-core] 项目动态后台统计未启动（activity_refresh_sec=${activityRefreshSec} active=${activityActiveRefreshSec}${projects ? '' : '，项目册不可用'}）`)
   }
 
   // 每日记忆升级（P4-F 接线）：启动时幂等跑一次 promoteDaily，失败只写 debug 日志。
@@ -159,18 +200,21 @@ export async function apply(ctx, config) {
     return Array.isArray(list) && list.includes(toolName)
   }
   const chiefWhen = (toolName) => ({ agent }) => isChiefAgent(agent) && !isToolDisabled(toolName)
+  // 新建项目根会话是跨区高影响动作：只给参谋长（chief preset）自己的第一层 root 会话。
+  const chiefRootWhen = (toolName) => ({ agent }) =>
+    isChiefAgent(agent) && isRootAgent(agent) && !isToolDisabled(toolName)
 
   // 区域边界（用户 m14587 明确）：所有权限 / guard / 开关只作用于「参谋长区域」的会话——
   // 即参谋长 preset，或工作目录就是参谋长工作区的会话。其他工作区的会话零影响，
   // 避免「在别的项目里也被参谋长的执行开关限制」这种跨区泄漏。
   const isAssistantRegionAgent = (agent) => isAssistantRegion(agent, config, workingDirectory)
 
-  // P7.1 双向桥（2026-12-10 用户裁决）：桥接是**全局能力**，不再按工作区白名单限制。
-  // 参谋长 / 任意第一层会话都可读写任意已存在会话；子会话不给桥工具（避免工具面污染）。
-  // 跨区委派的结构约束是「只到第一层」：不能直接派到别人已有的根下面。
-  const isRootAgentSession = (agent) => isRootAgent(agent)
+  // P7.1 双向桥（2026-12-10 用户裁决 + docs/35 §6 P0-A）：桥接是**全局能力**，不再按
+  // 工作区白名单限制；但只对第一层（root，无 parentSession）会话开放——子会话 spawn 时
+  // 仍带 chief preset，若按 chief 放行会让子会话拿到桥工具越权指挥其它会话，故 root-only。
+  // 跨区委派的结构约束同样是「只到第一层」：不能直接派到别人已有的根下面。
   const dialogWhen = (toolName) => ({ agent }) =>
-    (isChiefAgent(agent) || isRootAgentSession(agent)) && !isToolDisabled(toolName)
+    canUseBridgeTools(agent) && !isToolDisabled(toolName)
 
   // 宿主随 agent 挂载的会话内置工具：它们注册在 agent 自己的 scope 层，
   // tools.restrict 无法隐藏（只认全局名），只能走 tools.guard 做执行级阻断。
@@ -193,6 +237,19 @@ export async function apply(ctx, config) {
   // 引用变量的 section 随之变空被宿主丢弃，不污染普通会话。
   const promptDisposers = []
   const variableCache = new Map() // sessionId -> memory block（会话内字节稳定）
+  const tokenMeterOf = () => {
+    try {
+      if (typeof ctx.get === 'function') {
+        const service = ctx.get('tokenMeter')
+        if (service) return service
+      }
+    } catch { /* 可选服务缺席 */ }
+    try {
+      return ctx.tokenMeter
+    } catch {
+      return undefined
+    }
+  }
   const registerPrompt = (label, fn) => {
     try {
       const dispose = fn()
@@ -207,7 +264,27 @@ export async function apply(ctx, config) {
         buildIdentityBlock(context, config, homeDir, workingDirectory)))
     registerPrompt('variable:focus', () =>
       ctx.systemPrompt.variable('personal_core_focus', (context) =>
-        buildFocusBlock(context, config, projects, workingDirectory)))
+        buildFocusBlock(context, config, projects, workingDirectory, { receipts, now: Date.now })))
+    // 参谋长回复/调度风格：只参谋长区域与 chief preset 注入；普通会话为空被宿主丢弃。
+    registerPrompt('variable:style', () =>
+      ctx.systemPrompt.variable('personal_core_style', (context) =>
+        buildChiefStyleBlock(context, config, workingDirectory)))
+    // P0-3 上下文水位自动护栏（tokenMeter 读数；仅参谋长/chief 会话；低于 50% 返回空）。
+    registerPrompt('variable:context_guard', () =>
+      ctx.systemPrompt.variable('personal_core_context_guard', (context) => {
+        try {
+          const agent = agentOf(context)
+          if (!agent) return ''
+          if (!isAssistantSession(context, config, workingDirectory) && !isChiefPresetAgent(agent)) return ''
+          const session = context?.session ?? agent?.session
+          if (!session) return ''
+          const meter = tokenMeterOf()
+          if (!meter || typeof meter.contextPressure !== 'function') return ''
+          return buildContextGuardBlock(meter.contextPressure(session), { isRoot: isRootAgent(agent) })
+        } catch {
+          return ''
+        }
+      }))
     // P7.6 工作规则（M0 AGENTS/TOOLS/HEARTBEAT 移植）：与聚焦分开，只参谋长会话注入。
     registerPrompt('variable:operating', () =>
       ctx.systemPrompt.variable('personal_core_operating', (context) =>
@@ -226,6 +303,18 @@ export async function apply(ctx, config) {
         name: 'tool:personal-core:focus',
         order: SECTION_ORDERS.focus,
         text: '{{personal_core_focus}}',
+      }))
+    registerPrompt('section:style', () =>
+      ctx.systemPrompt.section({
+        name: 'tool:personal-core:style',
+        order: SECTION_ORDERS.style,
+        text: '{{personal_core_style}}',
+      }))
+    registerPrompt('section:context_guard', () =>
+      ctx.systemPrompt.section({
+        name: 'tool:personal-core:context-guard',
+        order: SECTION_ORDERS.context_guard,
+        text: '{{personal_core_context_guard}}',
       }))
     registerPrompt('section:memory', () =>
       ctx.systemPrompt.section({
@@ -252,6 +341,15 @@ export async function apply(ctx, config) {
   } else {
     logger.warn?.('[personal-core] ctx.systemPrompt.section/variable 不可用，人设/聚焦/记忆段未注入')
   }
+  // P0-2：外部经 assistant_session_send 唤醒的会话在回合结束前自动回执来源会话。
+  try {
+    const offReceipt = registerTurnReceiptHook({ ctx, receipts, logger, limiter: sendLimiter, homeDir })
+    if (typeof offReceipt === 'function' && typeof ctx.effect === 'function') {
+      ctx.effect(() => offReceipt, 'personal-core: turn receipt hook')
+    }
+  } catch (error) {
+    logger.warn?.(`[personal-core] 自动回执钩子注册失败（继续加载）: ${errorMessage(error)}`)
+  }
   if (promptDisposers.length > 0) {
     // ctx.effect 的回调是「现在执行、返回 disposer」，不是 onDispose；
     // 若在此直接 dispose，注册会立刻被撤销（P0 首轮身份不注入的根因）。
@@ -259,7 +357,7 @@ export async function apply(ctx, config) {
   }
 
   // ── 8 个工具：独立平级 try 注册 ─────────────────────────────────
-  const deps = { ctx, config, projects, memory, homeDir }
+  const deps = { ctx, config, projects, memory, homeDir, workingDirectory }
   // 各工具依赖的 store（按名字声明；缺哪个就执行期报中文错误，不连坐其它工具）。
   const needsProjects = ['assistant_project', 'assistant_goal', 'assistant_dispatch', 'assistant_run', 'assistant_continue', 'assistant_remember', 'assistant_recall', 'assistant_brief']
   const needsMemory = ['assistant_remember', 'assistant_recall', 'assistant_brief']
@@ -288,7 +386,8 @@ export async function apply(ctx, config) {
             return tool.execute(args, exec)
           },
         }
-        registerTool(definition, chiefWhen(toolName), `personal-core: ${toolName} tool`)
+        const gate = toolName === 'assistant_continue' ? chiefRootWhen(toolName) : chiefWhen(toolName)
+        registerTool(definition, gate, `personal-core: ${toolName} tool`)
       } catch (error) {
         logger.error?.(`[personal-core] ${toolName} 注册失败: ${errorMessage(error)}`)
       }
@@ -332,7 +431,7 @@ export async function apply(ctx, config) {
   // 执行开关 / fs 写入 guard 不因此扩展到其他工作区。P7.5.2 补 G2 会话枚举（session_list）。
   if (typeof ctx.tools?.include === 'function') {
     try {
-      for (const tool of createDialogTools({ ctx, config, homeDir })) {
+      for (const tool of createDialogTools({ ctx, config, homeDir, receipts, limiter: sendLimiter })) {
         if (!tool?.name) continue
         try {
           registerTool(tool, dialogWhen(tool.name), `personal-core: ${tool.name} tool`)
@@ -342,6 +441,15 @@ export async function apply(ctx, config) {
       }
     } catch (error) {
       logger.warn?.(`[personal-core] 跨会话工具注册跳过: ${errorMessage(error)}`)
+    }
+
+    // P7.21：参谋长在项目工作区新建 root 会话并派首条任务书；默认不改项目册，bind=true 才换绑。
+    // 高影响：仅 chief root 可见/可调；execute 内还会再校验一次权限与宿主服务。
+    try {
+      const sessionNewTool = createSessionNewTool({ ctx, config, projects, homeDir, receipts })
+      registerTool(sessionNewTool, chiefRootWhen('assistant_session_new'), 'personal-core: assistant_session_new tool')
+    } catch (error) {
+      logger.warn?.(`[personal-core] assistant_session_new 注册跳过: ${errorMessage(error)}`)
     }
   }
 
@@ -613,6 +721,7 @@ export async function apply(ctx, config) {
       // 设置页保存后立刻把工具开关应用到「已存在」的参谋长会话（不必等新会话）。
       const offSettings = ctx.on('settings/document-updated', (ns) => {
         if (ns !== 'personal-core') return
+        try { writeVoiceChatRuntime(homeDir, readConfigValue(config?.voice_chat)) } catch { /* 不影响工具开关 */ }
         try {
           const agents = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
           for (const agent of agents) {

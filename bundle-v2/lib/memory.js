@@ -266,7 +266,13 @@ export class MemoryStore {
     this.badLines = 0
     this._features = new Map() // entry.id -> { text, vec, chars }
     this._index = null
+    this._revision = 0
     this.load()
+  }
+
+  /** 单调 revision：每次实际写入/确认/删改成功后 +1（失败与无变化重复不增）。 */
+  get revision() {
+    return this._revision
   }
 
   /** 索引键：id + updated_at 的摘要；任何增删/更新都会变。 */
@@ -371,6 +377,7 @@ export class MemoryStore {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.appendFileSync(file, JSON.stringify(entry) + '\n', 'utf8')
     this.invalidateIndex()
+    this._revision += 1
   }
 
   /** 全量重写 memory.jsonl（原子；压缩/触摸使用）。 */
@@ -378,6 +385,7 @@ export class MemoryStore {
     const text = entries.length === 0 ? '' : entries.map((e) => JSON.stringify(e)).join('\n') + '\n'
     atomicWriteText(memoryFile(this.homeDir), text)
     this.invalidateIndex()
+    this._revision += 1
   }
 
   /** 追加到归档文件（原子重写；只搬不删，故归档只会变长）。 */
@@ -421,7 +429,18 @@ export class MemoryStore {
     const pid = scope === 'project' ? projectId : null
     const dup = this.entries.find((e) =>
       e.scope === scope && (e.project_id ?? null) === pid && e.text === trimmed)
-    if (dup) return { entry: { ...dup }, duplicate: true }
+    if (dup) {
+      // 用户确认已有候选：同文 confirm=true 重新记录时原地升级为 verified 并落盘。
+      if (confirm === true && dup.status !== 'verified') {
+        const stamp = nowIso()
+        dup.status = 'verified'
+        dup.updated_at = stamp
+        dup.last_used_at = stamp
+        this.writeAll()
+        return { entry: { ...dup }, duplicate: true, confirmed: true }
+      }
+      return { entry: { ...dup }, duplicate: true }
+    }
     const stamp = nowIso()
     const entry = {
       id: 'm_' + randomBytes(4).toString('hex'),
@@ -443,6 +462,20 @@ export class MemoryStore {
 
   all() {
     return this.entries.map((e) => ({ ...e }))
+  }
+
+  /** 待确认候选：按 updated_at/created_at 降序取最近 limit 条（只读副本，不自动确认）。 */
+  pendingCandidates({ limit = 5 } = {}) {
+    const max = Math.min(20, Math.max(1, Math.floor(Number(limit) || 5)))
+    return this.entries
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => entry.status === 'candidate')
+      .sort((left, right) =>
+        String(right.entry.updated_at ?? right.entry.created_at ?? '')
+          .localeCompare(String(left.entry.updated_at ?? left.entry.created_at ?? ''))
+        || right.index - left.index)
+      .slice(0, max)
+      .map(({ entry }) => ({ ...entry }))
   }
 
   /**
